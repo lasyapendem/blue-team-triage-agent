@@ -1,0 +1,351 @@
+"""P1/P2 Twilio (SMS, Voice Phone Page, WhatsApp Sandbox) & PagerDuty and P3 Slack daily digest alerting."""
+
+import html
+import logging
+import urllib.parse
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.core.config import get_settings
+from app.models.actions import AlertDelivery
+from app.models.finding import SecurityFinding, TriageResult
+
+logger = logging.getLogger(__name__)
+
+
+def _send_twilio_sms(
+    *, account_sid: str, auth_token: str, from_number: str, recipient: str, message: str
+) -> tuple[str, str, str]:
+    url = f"https://api.twilio.com/2010-04-01/Accounts/{account_sid}/Messages.json"
+    try:
+        resp = httpx.post(
+            url,
+            auth=(account_sid, auth_token),
+            data={"From": from_number, "To": recipient, "Body": message},
+            timeout=10.0,
+        )
+        status = "sent" if resp.status_code in {200, 201} else "failed"
+        err_detail = getattr(resp, "text", "")[:180] if status == "failed" else ""
+        provider_resp = f"HTTP {resp.status_code}" + (f": {err_detail}" if err_detail else "")
+        return "twilio_sms", status, provider_resp
+    except httpx.HTTPError as exc:
+        return "twilio_sms", "failed", str(exc)
+
+
+def _send_twilio_voice(
+    *,
+    account_sid: str,
+    auth_token: str,
+    from_number: str,
+    recipient: str,
+    message: str,
+    fallback_voice_url: str,
+    severity_score: str = "P1",
+    service_name: str = "unknown",
+    title: str = "",
+) -> tuple[str, str, str]:
+    url = f"https://api.twilio.com/2010-04-01/Accounts/{account_sid}/Calls.json"
+    safe_speech = html.escape(message[:320])
+    twiml = f"<Response><Say voice=\"alice\">{safe_speech}</Say></Response>"
+    voice_url = fallback_voice_url.strip()
+    if "handler.twilio.com/twiml" in voice_url:
+        sep = "&" if "?" in voice_url else "?"
+        qs = urllib.parse.urlencode(
+            {
+                "sev": severity_score,
+                "svc": service_name or "cloud-service",
+                "msg": (title or message)[:160],
+            }
+        )
+        voice_url = f"{voice_url}{sep}{qs}"
+    try:
+        resp = httpx.post(
+            url,
+            auth=(account_sid, auth_token),
+            data={"From": from_number, "To": recipient, "Twiml": twiml},
+            timeout=10.0,
+        )
+        # Newer Twilio Trial accounts reject inline Twiml parameter; retry with allowed Url parameter
+        if resp.status_code == 400 and "disallowed parameters" in getattr(resp, "text", "").lower():
+            resp = httpx.post(
+                url,
+                auth=(account_sid, auth_token),
+                data={"From": from_number, "To": recipient, "Url": voice_url},
+                timeout=10.0,
+            )
+        status = "sent" if resp.status_code in {200, 201} else "failed"
+        err_detail = getattr(resp, "text", "")[:180] if status == "failed" else ""
+        provider_resp = f"HTTP {resp.status_code}" + (f": {err_detail}" if err_detail else "")
+        return "twilio_voice", status, provider_resp
+    except httpx.HTTPError as exc:
+        return "twilio_voice", "failed", str(exc)
+
+
+def _send_twilio_whatsapp(
+    *, account_sid: str, auth_token: str, whatsapp_from: str, recipient: str, message: str
+) -> tuple[str, str, str]:
+    url = f"https://api.twilio.com/2010-04-01/Accounts/{account_sid}/Messages.json"
+    from_val = whatsapp_from if whatsapp_from.startswith("whatsapp:") else f"whatsapp:{whatsapp_from}"
+    to_val = recipient if recipient.startswith("whatsapp:") else f"whatsapp:{recipient}"
+    try:
+        resp = httpx.post(
+            url,
+            auth=(account_sid, auth_token),
+            data={"From": from_val, "To": to_val, "Body": message},
+            timeout=10.0,
+        )
+        status = "sent" if resp.status_code in {200, 201} else "failed"
+        err_detail = getattr(resp, "text", "")[:180] if status == "failed" else ""
+        provider_resp = f"HTTP {resp.status_code}" + (f": {err_detail}" if err_detail else "")
+        return "twilio_whatsapp", status, provider_resp
+    except httpx.HTTPError as exc:
+        return "twilio_whatsapp", "failed", str(exc)
+
+
+def _send_pagerduty(
+    *, routing_key: str, finding: SecurityFinding, severity_score: str, message: str
+) -> tuple[str, str, str]:
+    pd_payload = {
+        "routing_key": routing_key,
+        "event_action": "trigger",
+        "dedup_key": finding.finding_uid,
+        "payload": {
+            "summary": message,
+            "severity": "critical" if severity_score == "P1" else "error",
+            "source": finding.source_detector,
+        },
+    }
+    try:
+        resp = httpx.post("https://events.enqueue.pagerduty.com/v2/enqueue", json=pd_payload, timeout=10.0)
+        status = "sent" if resp.status_code in {200, 202} else "failed"
+        err_detail = getattr(resp, "text", "")[:160] if status == "failed" else ""
+        provider_resp = f"HTTP {resp.status_code}" + (f": {err_detail}" if err_detail else "")
+        return "pagerduty", status, provider_resp
+    except httpx.HTTPError as exc:
+        return "pagerduty", "failed", str(exc)
+
+
+def dispatch_finding_alert(
+    db: Session,
+    *,
+    finding: SecurityFinding,
+    triage: TriageResult,
+    enrichment_dict: dict,
+) -> AlertDelivery | None:
+    """Immediately page P1/P2 findings via Twilio/PagerDuty (or dry-run); P3 waits for digest."""
+    if triage.severity_score == "P3":
+        return None
+
+    settings = get_settings()
+    owner = enrichment_dict.get("asset_owner") or {}
+    owner_phone = (owner.get("oncall_phone") or "").strip()
+    if settings.default_incident_manager_phone and (not owner_phone or owner_phone.startswith("+1555")):
+        recipient = settings.default_incident_manager_phone.strip()
+    else:
+        recipient = owner_phone or settings.default_incident_manager_phone or "incident-manager-dryrun"
+
+    message = (
+        f"[{triage.severity_score}] Blue Team Alert: {finding.title}. "
+        f"Service={finding.service_name or 'unknown'}. {triage.plain_english_summary[:240]}"
+    )
+
+    mode = (settings.twilio_alert_channel or "auto").strip().lower()
+
+    # Explicit PagerDuty mode when configured
+    if mode == "pagerduty" and not settings.alert_dry_run and settings.pagerduty_routing_key:
+        channel, status, provider_resp = _send_pagerduty(
+            routing_key=settings.pagerduty_routing_key,
+            finding=finding,
+            severity_score=triage.severity_score,
+            message=message,
+        )
+        row = AlertDelivery(
+            finding_id=finding.id,
+            channel=channel,
+            severity_score=triage.severity_score,
+            recipient="pagerduty-oncall",
+            status=status,
+            message_preview=message,
+            provider_response=provider_resp,
+        )
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+        return row
+
+    # 1. Twilio (SMS / Voice Phone Page / WhatsApp Sandbox) if configured and ALERT_DRY_RUN=false
+    if (
+        not settings.alert_dry_run
+        and settings.twilio_account_sid
+        and settings.twilio_auth_token
+        and recipient.startswith("+")
+        and (settings.twilio_from_number or mode == "whatsapp")
+    ):
+        if mode == "whatsapp":
+            channel, status, provider_resp = _send_twilio_whatsapp(
+                account_sid=settings.twilio_account_sid,
+                auth_token=settings.twilio_auth_token,
+                whatsapp_from=settings.twilio_whatsapp_from,
+                recipient=recipient,
+                message=message,
+            )
+        elif mode == "voice":
+            channel, status, provider_resp = _send_twilio_voice(
+                account_sid=settings.twilio_account_sid,
+                auth_token=settings.twilio_auth_token,
+                from_number=settings.twilio_from_number,
+                recipient=recipient,
+                message=message,
+                fallback_voice_url=settings.twilio_voice_url,
+                severity_score=triage.severity_score,
+                service_name=finding.service_name or "unknown",
+                title=finding.title,
+            )
+        elif mode == "sms":
+            channel, status, provider_resp = _send_twilio_sms(
+                account_sid=settings.twilio_account_sid,
+                auth_token=settings.twilio_auth_token,
+                from_number=settings.twilio_from_number,
+                recipient=recipient,
+                message=message,
+            )
+        else:
+            channel, status, provider_resp = _send_twilio_sms(
+                account_sid=settings.twilio_account_sid,
+                auth_token=settings.twilio_auth_token,
+                from_number=settings.twilio_from_number,
+                recipient=recipient,
+                message=message,
+            )
+            if status == "failed" and "572006" in provider_resp:
+                logger.info("Twilio SMS blocked by trial template rule (572006); placing Twilio Voice page call instead.")
+                channel, status, provider_resp = _send_twilio_voice(
+                    account_sid=settings.twilio_account_sid,
+                    auth_token=settings.twilio_auth_token,
+                    from_number=settings.twilio_from_number,
+                    recipient=recipient,
+                    message=message,
+                    fallback_voice_url=settings.twilio_voice_url,
+                    severity_score=triage.severity_score,
+                    service_name=finding.service_name or "unknown",
+                    title=finding.title,
+                )
+
+        # If Twilio still fails on trial restrictions and PagerDuty key is configured, fall back cleanly to PagerDuty
+        if status == "failed" and settings.pagerduty_routing_key:
+            logger.info("Twilio delivery failed (%s); routing P1/P2 page to PagerDuty.", provider_resp[:80])
+            channel, status, provider_resp = _send_pagerduty(
+                routing_key=settings.pagerduty_routing_key,
+                finding=finding,
+                severity_score=triage.severity_score,
+                message=message,
+            )
+            recipient = "pagerduty-oncall"
+
+        row = AlertDelivery(
+            finding_id=finding.id,
+            channel=channel,
+            severity_score=triage.severity_score,
+            recipient=recipient,
+            status=status,
+            message_preview=message,
+            provider_response=provider_resp,
+        )
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+        return row
+
+    # 2. PagerDuty Events API v2 if routing key configured and ALERT_DRY_RUN=false
+    if not settings.alert_dry_run and settings.pagerduty_routing_key:
+        channel, status, provider_resp = _send_pagerduty(
+            routing_key=settings.pagerduty_routing_key,
+            finding=finding,
+            severity_score=triage.severity_score,
+            message=message,
+        )
+        row = AlertDelivery(
+            finding_id=finding.id,
+            channel=channel,
+            severity_score=triage.severity_score,
+            recipient="pagerduty-oncall",
+            status=status,
+            message_preview=message,
+            provider_response=provider_resp,
+        )
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+        return row
+
+    # 3. Safe Dry-Run Audit Record
+    row = AlertDelivery(
+        finding_id=finding.id,
+        channel="twilio_sms",
+        severity_score=triage.severity_score,
+        recipient=recipient,
+        status="dry_run",
+        message_preview=message,
+        provider_response="Simulated locally (ALERT_DRY_RUN=true or provider credentials not set).",
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def send_p3_slack_digest(db: Session) -> AlertDelivery:
+    """Bundle P3 findings into a single Slack daily digest without alert fatigue."""
+    settings = get_settings()
+    p3_findings = db.scalars(
+        select(SecurityFinding)
+        .join(TriageResult, TriageResult.finding_id == SecurityFinding.id)
+        .options(selectinload(SecurityFinding.triage_result))
+        .where(TriageResult.severity_score == "P3")
+        .order_by(SecurityFinding.created_at.desc())
+        .limit(25)
+    ).all()
+
+    if not p3_findings:
+        digest_text = "*Blue Team P3 Daily Digest*: 0 low-priority findings recorded."
+    else:
+        lines = [f"*Blue Team P3 Daily Digest* ({len(p3_findings)} low-priority/expected events):"]
+        for f in p3_findings:
+            rule = f.triage_result.matched_rule if f.triage_result else "p3"
+            lines.append(f"• `{f.finding_uid}` ({rule}): {f.title}")
+        digest_text = "\n".join(lines)
+
+    if not settings.alert_dry_run and settings.slack_webhook_url:
+        try:
+            resp = httpx.post(settings.slack_webhook_url, json={"text": digest_text}, timeout=10.0)
+            status = "sent" if resp.status_code == 200 else "failed"
+            err_detail = getattr(resp, "text", "")[:160] if status == "failed" else ""
+            provider_resp = f"HTTP {resp.status_code}" + (f": {err_detail}" if err_detail else "")
+        except httpx.HTTPError as exc:
+            status = "failed"
+            provider_resp = str(exc)
+    else:
+        status = "dry_run"
+        provider_resp = "Simulated locally (ALERT_DRY_RUN=true or SLACK_WEBHOOK_URL unset)."
+
+    row = AlertDelivery(
+        finding_id=None,
+        channel="slack_digest",
+        severity_score="P3",
+        recipient="#blue-team-digest",
+        status=status,
+        message_preview=digest_text,
+        provider_response=provider_resp,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def list_alert_deliveries(db: Session, limit: int = 100) -> list[AlertDelivery]:
+    return list(
+        db.scalars(select(AlertDelivery).order_by(AlertDelivery.id.desc()).limit(limit)).all()
+    )

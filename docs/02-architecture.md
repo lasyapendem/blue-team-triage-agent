@@ -1,0 +1,76 @@
+# System Architecture — Blue Team Security Triage Agent
+
+## 1. End-to-End Pipeline
+
+```mermaid
+flowchart LR
+    subgraph Signals["1. Signal Sources"]
+        CT["CloudTrail (keys & users)"]
+        VPC["VPC Flow + DNS logs"]
+        WAF["ALB + WAF logs"]
+        APP["App logs (pino -> Firehose -> S3 WORM)"]
+        BB["Bitbucket Pipeline Events"]
+    end
+
+    subgraph Detection["2. Detection"]
+        GD["GuardDuty (Anomalies + ECS Fargate)"]
+        EB["EventBridge Rules (root, IAM, deploy key, WAF spike)"]
+        IN["Inspector (ECR image CVEs)"]
+    end
+
+    subgraph Hub["3. Central Aggregation"]
+        SH["AWS Security Hub (PCI DSS + ASFF)"]
+    end
+
+    subgraph Triage["4. Triage Agent (Backend Core)"]
+        CTX[("Context Store: Known IPs, Deploys, Owners")]
+        SC["Deterministic P1/P2/P3 Scorer"]
+        LLM["Ollama Plain-English Summarizer (Fallback Ready)"]
+    end
+
+    subgraph Actions["5. People & Actions"]
+        PAGE["P1 / P2 -> Phone Page (Twilio / PagerDuty)"]
+        BG["Break-Glass (SSM Automation): WAF block | Pause payouts | Disable key | Scale to 0"]
+        DIG["P3 -> Daily Digest (Slack / Email)"]
+        REG[("Incident Register: Hash-chained + S3 WORM")]
+    end
+
+    Signals --> Detection
+    BB --> CTX
+    GD --> SH
+    EB --> SH
+    IN --> SH
+    SH -->|ASFF JSON| SC
+    CTX --> SC
+    SC --> LLM
+    LLM --> PAGE
+    LLM --> DIG
+    LLM --> REG
+    PAGE -.->|Human Approval / Guarded Trigger| BG
+    BG --> REG
+```
+
+---
+
+## 2. Component Responsibilities
+
+1. **Ingestion Layer (`backend/app/services/ingestion/`)**
+   - Normalizes incoming **ASFF JSON** findings (`GuardDuty`, `Inspector`, `Security Hub`), custom **EventBridge** alerts, and **Bitbucket** pipeline webhooks.
+   - Preserves original raw event payload for auditability.
+2. **Context Store (`backend/app/services/context_store/`)**
+   - **`known_ips`**: IPv4/CIDR allowlist (`Office VPN`, `Bitbucket Runner`, `Partner Bank`).
+   - **`deploy_windows`**: Active and historical CI/CD deployment windows updated automatically via Bitbucket webhooks.
+   - **`asset_owners`**: Maps AWS resource IDs / service names to owning team, on-call phone number, Slack channel, and `is_pci_scope` flag.
+3. **Triage Engine (`backend/app/services/triage/`)**
+   - **Enrichment:** Looks up IP trust, active Bitbucket deploy overlap, key/user identity, and asset owner.
+   - **Deterministic Scoring:** Evaluates exact Python rules (`04-triage-scoring-rules.md`) to assign `P1`, `P2`, or `P3` and recommend Break-glass if warranted.
+   - **Plain-English Briefing:** Calls local `Ollama` (`OLLAMA_MODEL`) using a strict JSON prompt; falls back to deterministic template synthesis if Ollama is offline.
+4. **Notification & Action Dispatchers (`backend/app/services/alerting/`, `backend/app/services/break_glass/`)**
+   - **P1 / P2 Page:** Dispatches SMS / Voice alert via `Twilio` (or `PagerDuty` webhook), honoring `ALERT_DRY_RUN=true` when keys are absent.
+   - **P3 Daily Digest:** Queues P3 items and batches them into one concise Slack webhook digest.
+   - **Break-Glass Runner:** Executes `waf_block_all`, `pause_payouts`, `disable_key`, or `scale_to_0` only via approved audit workflow (`dry_run` by default; `boto3` SSM only when `BREAK_GLASS_LIVE_ENABLED=true`).
+5. **Immutable Incident Register (`backend/app/services/incident_register/`)**
+   - Append-only table storing `prev_hash` + `record_hash` (SHA-256 chain) so tampering with historical incidents is detectable immediately.
+   - Supports exporting canonical JSON evidence bundles to `S3 Object Lock (WORM)` when AWS is connected.
+6. **Local Blue Team Simulator (`backend/app/services/simulator/`)**
+   - Fires authentic ASFF & EventBridge events covering all 5 signal sources so the entire workflow works locally with `$0` AWS spend.

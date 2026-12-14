@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Environment & local databases / evidence exports
+.env
+backend/.env
+.env.*
+!.env.example
+backend/data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# OS & Logs
+*.log
+.DS_Store
+Thumbs.db

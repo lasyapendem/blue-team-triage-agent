@@ -1,0 +1,134 @@
+import type {
+  AlertDelivery,
+  AssetOwner,
+  AuthLoginResponse,
+  AuthStatusResponse,
+  AuthUser,
+  BreakGlassAction,
+  BreakGlassPlaybook,
+  DeployWindow,
+  HealthResponse,
+  IncidentRegisterEntry,
+  KnownIp,
+  RegisterVerifyResult,
+  SecurityFinding,
+  SimulatorScenario,
+} from "../types/api";
+
+const BASE = "/api";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const resp = await fetch(`${BASE}${path}`, {
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+    ...init,
+  });
+  if (!resp.ok) {
+    let detail = `HTTP ${resp.status}`;
+    try {
+      const data = (await resp.json()) as { detail?: string };
+      if (data?.detail) detail = data.detail;
+    } catch {
+      // ignore non-json errors
+    }
+    throw new Error(detail);
+  }
+  return (await resp.json()) as T;
+}
+
+export const api = {
+  getHealth: () => request<HealthResponse>("/health"),
+
+  // Findings & Triage
+  getFindings: (severity?: string) =>
+    request<SecurityFinding[]>(severity ? `/findings?severity=${encodeURIComponent(severity)}` : "/findings"),
+  getFinding: (findingUid: string) => request<SecurityFinding>(`/findings/${encodeURIComponent(findingUid)}`),
+  runTriage: (findingUid: string) =>
+    request("/triage/run", {
+      method: "POST",
+      body: JSON.stringify({ finding_uid: findingUid }),
+    }),
+  ingestEventBridge: (payload: Record<string, unknown>) =>
+    request<SecurityFinding>("/ingest/eventbridge", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  ingestAsff: (payload: Record<string, unknown>) =>
+    request<SecurityFinding[]>("/ingest/asff", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  // Context Store
+  getKnownIps: () => request<KnownIp[]>("/context/known-ips"),
+  addKnownIp: (payload: { cidr_or_ip: string; label: string; category: string; trusted: boolean; notes?: string }) =>
+    request<KnownIp>("/context/known-ips", { method: "POST", body: JSON.stringify(payload) }),
+  deleteKnownIp: (id: number) => request<{ deleted: number }>(`/context/known-ips/${id}`, { method: "DELETE" }),
+
+  getAssetOwners: () => request<AssetOwner[]>("/context/asset-owners"),
+  addAssetOwner: (payload: {
+    resource_pattern: string;
+    service_name: string;
+    owner_team: string;
+    owner_name: string;
+    oncall_phone?: string;
+    slack_channel?: string;
+    is_pci_scope: boolean;
+  }) => request<AssetOwner>("/context/asset-owners", { method: "POST", body: JSON.stringify(payload) }),
+  deleteAssetOwner: (id: number) => request<{ deleted: number }>(`/context/asset-owners/${id}`, { method: "DELETE" }),
+
+  getDeployWindows: () => request<DeployWindow[]>("/context/deploy-windows"),
+  triggerBitbucketWebhook: (payload: Record<string, unknown>) =>
+    request<DeployWindow>("/webhooks/bitbucket", { method: "POST", body: JSON.stringify(payload) }),
+  seedContextDefaults: () =>
+    request<{ known_ips_added: number; asset_owners_added: number; deploy_windows_added: number }>(
+      "/context/seed-defaults",
+      { method: "POST" },
+    ),
+
+  // Alerting & Break-Glass
+  getAlerts: () => request<AlertDelivery[]>("/actions/alerts"),
+  sendP3SlackDigest: () => request<AlertDelivery>("/actions/slack-digest", { method: "POST" }),
+  getBreakGlassPlaybooks: () => request<BreakGlassPlaybook[]>("/actions/break-glass/playbooks"),
+  getBreakGlassHistory: () => request<BreakGlassAction[]>("/actions/break-glass/history"),
+  executeBreakGlass: (payload: {
+    finding_uid: string;
+    playbook_id: string;
+    approved_by: string;
+    approval_reason: string;
+    target_override?: string;
+  }) =>
+    request<BreakGlassAction>("/actions/break-glass/execute", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  // Incident Register (WORM)
+  getRegister: () => request<IncidentRegisterEntry[]>("/register"),
+  verifyRegister: () => request<RegisterVerifyResult>("/register/verify"),
+
+  // Simulator
+  getSimulatorScenarios: () => request<SimulatorScenario[]>("/simulate/scenarios"),
+  runScenario: (scenarioKey: string) =>
+    request<SecurityFinding>("/simulate/run", {
+      method: "POST",
+      body: JSON.stringify({ scenario_key: scenarioKey }),
+    }),
+  runAllScenarios: () => request<SecurityFinding[]>("/simulate/run-all", { method: "POST" }),
+
+  // Authentication
+  getAuthStatus: () => request<AuthStatusResponse>("/auth/status"),
+  registerAccount: (payload: { email: string; full_name: string; password: string }) =>
+    request<AuthLoginResponse>("/auth/register", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  loginAccount: (payload: { email: string; password: string }) =>
+    request<AuthLoginResponse>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  verifyAuthUser: (email: string) => request<AuthUser>(`/auth/verify?email=${encodeURIComponent(email)}`),
+};
