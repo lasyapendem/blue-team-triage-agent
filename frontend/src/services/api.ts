@@ -11,6 +11,7 @@ import type {
   HealthResponse,
   IncidentRegisterEntry,
   KnownIp,
+  RagMatch,
   RegisterVerifyResult,
   SecurityFinding,
   SimulatorScenario,
@@ -56,6 +57,32 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(detail);
   }
   return (await resp.json()) as T;
+}
+
+async function downloadFile(path: string, fallbackFilename: string): Promise<void> {
+  const headers: Record<string, string> = {};
+  if (authToken) {
+    headers.Authorization = `Bearer ${authToken}`;
+  }
+  const resp = await fetch(`${BASE}${path}`, { headers });
+  if (!resp.ok) {
+    if (resp.status === 401) {
+      unauthorizedHandler?.();
+    }
+    throw new Error(`Export failed (HTTP ${resp.status})`);
+  }
+  const blob = await resp.blob();
+  const disposition = resp.headers.get("Content-Disposition") ?? "";
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const filename = match?.[1] ?? fallbackFilename;
+  const blobUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = blobUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(blobUrl);
 }
 
 export const api = {
@@ -169,4 +196,18 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ role }),
     }),
+
+  // RAG Past-Incident Memory
+  getSimilarIncidents: (findingUid: string, topK = 3) =>
+    request<RagMatch[]>(`/rag/similar/${encodeURIComponent(findingUid)}?top_k=${topK}`),
+  seedRagMemory: () => request<{ enabled: boolean; indexed_documents: number }>("/rag/seed-defaults", { method: "POST" }),
+
+  // Forensic & Compliance Report Exports
+  downloadFindingReport: (findingUid: string, format: "pdf" | "md") =>
+    downloadFile(
+      `/reports/finding/${encodeURIComponent(findingUid)}?format=${format}`,
+      `${findingUid}-report.${format}`,
+    ),
+  downloadComplianceReport: (format: "pdf" | "md") =>
+    downloadFile(`/reports/compliance?format=${format}`, `blue-team-compliance-audit.${format}`),
 };

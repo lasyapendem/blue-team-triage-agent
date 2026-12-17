@@ -1,6 +1,7 @@
 """Triage Agent orchestrator: enrich -> deterministic score -> summarize -> log register."""
 
 import json
+import logging
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -9,8 +10,11 @@ from app.models.finding import SecurityFinding, TriageResult
 from app.services.context_store import enrich_finding_context
 from app.services.events import event_bus
 from app.services.incident_register import append_register_entry
+from app.services.rag import index_triaged_finding
 from app.services.triage.scorer import score_finding
 from app.services.triage.summarizer import generate_plain_english_briefing
+
+logger = logging.getLogger(__name__)
 
 
 def triage_finding(
@@ -72,6 +76,11 @@ def triage_finding(
             "recommended_next_steps": next_steps,
         },
     )
+    try:
+        index_triaged_finding(finding, triage, next_steps)
+    except Exception as exc:
+        logger.warning("RAG indexing skipped for %s: %s", finding.finding_uid, exc)
+
     event_bus.publish_event(
         "finding_triaged",
         {

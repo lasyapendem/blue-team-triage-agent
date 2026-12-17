@@ -30,6 +30,7 @@ services:
       - "8010:8010"
     volumes:
       - incident_register_data:/app/data/incident_register
+      - chroma_rag_data:/app/data/chroma_rag
     environment:
       APP_NAME: ${APP_NAME:-Blue Team Security Triage Agent}
       APP_ENV: ${APP_ENV:-development}
@@ -39,6 +40,8 @@ services:
       AUTH_TOKEN_EXPIRE_MINUTES: ${AUTH_TOKEN_EXPIRE_MINUTES:-480}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-blueteam}:${POSTGRES_PASSWORD:-blueteam_local_pass}@postgres:5432/${POSTGRES_DB:-blueteam}
       INCIDENT_REGISTER_EXPORT_DIR: /app/data/incident_register
+      CHROMA_PERSIST_DIR: /app/data/chroma_rag
+      EMBEDDING_MODEL_NAME: ${EMBEDDING_MODEL_NAME:-sentence-transformers/all-MiniLM-L6-v2}
       OLLAMA_BASE_URL: ${DOCKER_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
       OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-90}
@@ -78,3 +81,4 @@ services:
 volumes:
   pg_data:
   incident_register_data:
+  chroma_rag_data:

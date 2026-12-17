@@ -24,6 +24,7 @@ def sign_hmac_sha256(body_bytes: bytes, secret: str) -> str:
 @pytest.fixture(autouse=True)
 def isolated_env(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("INCIDENT_REGISTER_EXPORT_DIR", str(tmp_path / "incident_register"))
+    monkeypatch.setenv("CHROMA_PERSIST_DIR", str(tmp_path / "chroma_rag"))
     monkeypatch.setenv("ALERT_DRY_RUN", "true")
     monkeypatch.setenv("ALERT_COOLDOWN_MINUTES", "15")
     monkeypatch.setenv("P3_DIGEST_SCHEDULE_ENABLED", "false")

@@ -5,6 +5,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Cpu,
+  Download,
+  FileText,
   ShieldCheck,
   Siren,
   Sparkles,
@@ -16,8 +18,10 @@ import type { ViewMode } from "../layouts/DashboardLayout";
 import { PaginationBar, usePagination } from "../components/Pagination";
 import { SeverityBadge, StatusPill } from "../components/SeverityBadge";
 import { SignalStoryline } from "../components/SignalStoryline";
+import { SimilarIncidentsCard } from "../components/SimilarIncidentsCard";
 import { WhatIfContextCard } from "../components/WhatIfContextCard";
 import { useScrollLock } from "../hooks/useScrollLock";
+import { api } from "../services/api";
 import { getDetectorFriendlyName, getHumanHeadline } from "../utils/whatIfScorer";
 
 interface TriageQueuePageProps {
@@ -36,6 +40,7 @@ export function TriageQueuePage({
   const [severityFilter, setSeverityFilter] = useState<string>("ALL");
   const [search, setSearch] = useState<string>("");
   const [openUid, setOpenUid] = useState<string | null>(null);
+  const [exportingFmt, setExportingFmt] = useState<"pdf" | "md" | null>(null);
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
 
   const metrics = useMemo(() => {
@@ -337,14 +342,51 @@ export function TriageQueuePage({
 
               {/* Scrollable Modal Body */}
               <div ref={modalBodyRef} className="flex-1 space-y-5 overflow-y-auto overscroll-contain p-6">
-                <div>
-                  <h2 className="text-lg font-semibold leading-snug text-slate-900">
-                    {viewMode === "human" ? getHumanHeadline(selected) : selected.title}
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Service: <strong className="text-slate-700">{selected.service_name ?? "unknown"}</strong> · Observed{" "}
-                    {new Date(selected.observed_at).toLocaleString()}
-                  </p>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-semibold leading-snug text-slate-900">
+                      {viewMode === "human" ? getHumanHeadline(selected) : selected.title}
+                    </h2>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Service: <strong className="text-slate-700">{selected.service_name ?? "unknown"}</strong> · Observed{" "}
+                      {new Date(selected.observed_at).toLocaleString()}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={exportingFmt !== null}
+                      onClick={async () => {
+                        setExportingFmt("md");
+                        try {
+                          await api.downloadFindingReport(selected.finding_uid, "md");
+                        } finally {
+                          setExportingFmt(null);
+                        }
+                      }}
+                      className="btn-tactile px-2.5 py-1.5"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      {exportingFmt === "md" ? "Exporting..." : "Markdown"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={exportingFmt !== null}
+                      onClick={async () => {
+                        setExportingFmt("pdf");
+                        try {
+                          await api.downloadFindingReport(selected.finding_uid, "pdf");
+                        } finally {
+                          setExportingFmt(null);
+                        }
+                      }}
+                      className="btn-tactile-primary px-2.5 py-1.5"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      {exportingFmt === "pdf" ? "Generating PDF..." : "Export PDF"}
+                    </button>
+                  </div>
                 </div>
 
                 {/* 5-Step Interactive Storyline */}
@@ -387,6 +429,9 @@ export function TriageQueuePage({
                     </div>
                   </div>
                 )}
+
+                {/* Similar Past Incidents & Runbooks (RAG) */}
+                <SimilarIncidentsCard findingUid={selected.finding_uid} />
 
                 {/* Live What-If Sandbox */}
                 {selected.triage_result && <WhatIfContextCard finding={selected} />}

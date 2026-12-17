@@ -34,6 +34,8 @@ class Settings(BaseSettings):
         default=f"sqlite:///{(BACKEND_DIR / 'data' / 'blue_team_triage.db').as_posix()}"
     )
     incident_register_export_dir: Path = Field(default=BACKEND_DIR / "data" / "incident_register")
+    chroma_persist_dir: Path = Field(default=BACKEND_DIR / "data" / "chroma_rag")
+    embedding_model_name: str = "sentence-transformers/all-MiniLM-L6-v2"
 
     # Local Ollama Inference
     ollama_base_url: str = "http://localhost:11434"
@@ -81,6 +83,7 @@ class Settings(BaseSettings):
     def ensure_directories(self) -> None:
         self.resolve_path(BACKEND_DIR / "data").mkdir(parents=True, exist_ok=True)
         self.resolve_path(self.incident_register_export_dir).mkdir(parents=True, exist_ok=True)
+        self.resolve_path(self.chroma_persist_dir).mkdir(parents=True, exist_ok=True)
 
 
 @lru_cache

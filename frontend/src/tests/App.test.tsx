@@ -16,6 +16,9 @@ const MOCK_RESPONSES: Record<string, unknown> = {
     p3_digest_schedule_enabled: true,
     p3_digest_interval_minutes: 1440,
     sse_clients_connected: 1,
+    rag_enabled: true,
+    rag_indexed_count: 5,
+    embedding_model_name: "sentence-transformers/all-MiniLM-L6-v2",
     rbac_enforced: true,
     break_glass_live_enabled: false,
     aws_live_configured: false,
@@ -114,6 +117,21 @@ const MOCK_RESPONSES: Record<string, unknown> = {
     broken_incident_uid: null,
   },
   "/api/auth/status": { has_users: true, total_users: 1 },
+  "/api/rag/similar/fnd-demo-001?top_k=3": [
+    {
+      doc_id: "HIST-BT-001",
+      title: "Compromised Bitbucket CI/CD Deploy Key Used Outside Pipeline Window",
+      severity_score: "P1",
+      matched_rule: "deploy_key_outside_pipeline",
+      service_name: "payout-service",
+      root_cause: "Key invoked ECS from unknown IP.",
+      verified_fix: "Disable key via Break-Glass and migrate to OIDC.",
+      source_kind: "historical_runbook",
+      similarity_score: 0.89,
+      finding_uid: null,
+      verified: true,
+    },
+  ],
   "/api/simulate/scenarios": [
     {
       key: "deploy_key_outside_pipeline",
@@ -230,6 +248,7 @@ describe("Blue Team Security Triage Minimal UI", () => {
     expect(screen.getByText("JWT HS256 · Incident Manager")).toBeInTheDocument();
     expect(screen.getByText("15 min dedup")).toBeInTheDocument();
     expect(screen.getByText("Scheduled (1440m)")).toBeInTheDocument();
+    expect(screen.getByText("ChromaDB · 5 docs")).toBeInTheDocument();
     // Settings modal locks background scroll and unlocks cleanly on close
     expect(document.body.style.overflow).toBe("hidden");
     fireEvent.click(screen.getByRole("button", { name: /Close settings/i }));
@@ -244,6 +263,11 @@ describe("Blue Team Security Triage Minimal UI", () => {
       expect(screen.getByRole("dialog", { name: /Incident Investigation Details/i })).toBeInTheDocument();
     });
     expect(screen.getByText(/Critical P1 finding on payout-service from untrusted IP 203\.0\.113\.77\./i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("HIST-BT-001")).toBeInTheDocument();
+    });
+    expect(screen.getByText("89% match")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Export PDF/i })).toBeInTheDocument();
 
     // Interactive What-If Sandbox switches deploy_key_outside_pipeline P1 -> P3 when BOTH deploy & IP are active
     const deployCheckbox = screen.getByLabelText(/Bitbucket Deploy Active/i);
@@ -266,6 +290,7 @@ describe("Blue Team Security Triage Minimal UI", () => {
     await waitFor(() => {
       expect(screen.getByText("inc-20261210-001")).toBeInTheDocument();
     });
+    expect(screen.getByRole("button", { name: /Export Audit PDF/i })).toBeInTheDocument();
     expect(globalThis.scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: "auto" });
 
     fireEvent.click(screen.getByRole("button", { name: /Test Tamper Detection \(Preview\)/i }));

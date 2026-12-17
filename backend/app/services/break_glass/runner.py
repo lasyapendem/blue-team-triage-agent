@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 import json
+import logging
 from typing import Any
 import uuid
 
@@ -13,6 +14,9 @@ from app.models.actions import BreakGlassAction
 from app.models.finding import SecurityFinding
 from app.services.events import event_bus
 from app.services.incident_register import append_register_entry
+from app.services.rag import index_break_glass_resolution
+
+logger = logging.getLogger(__name__)
 
 PLAYBOOK_SPECS: dict[str, dict[str, str]] = {
     "waf_block_all": {
@@ -138,6 +142,11 @@ def execute_break_glass(
             "status": status,
         },
     )
+    try:
+        index_break_glass_resolution(finding, action)
+    except Exception as exc:
+        logger.warning("RAG Break-Glass update skipped for %s: %s", finding.finding_uid, exc)
+
     event_bus.publish_event(
         "break_glass_executed",
         {

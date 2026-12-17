@@ -9,6 +9,7 @@ from app.core.config import get_settings
 from app.database.session import detect_database_backend, get_db
 from app.schemas.common import HealthResponse
 from app.services.events import event_bus
+from app.services.rag import get_rag_status
 
 router = APIRouter(prefix="/health", tags=["Health"])
 
@@ -34,6 +35,7 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
     except Exception:
         db_ok = False
 
+    rag_info = get_rag_status()
     return HealthResponse(
         status="ok" if db_ok else "degraded",
         app_name=settings.app_name,
@@ -47,6 +49,9 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
         p3_digest_schedule_enabled=settings.p3_digest_schedule_enabled,
         p3_digest_interval_minutes=settings.p3_digest_interval_minutes,
         sse_clients_connected=event_bus.subscriber_count(),
+        rag_enabled=bool(rag_info["enabled"]),
+        rag_indexed_count=int(rag_info["indexed_documents"]),
+        embedding_model_name=str(rag_info["embedding_model"]),
         rbac_enforced=True,
         break_glass_live_enabled=settings.break_glass_live_enabled,
         aws_live_configured=bool(settings.s3_worm_bucket_name),

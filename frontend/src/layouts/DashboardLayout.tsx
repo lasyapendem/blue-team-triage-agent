@@ -446,6 +446,17 @@ export function DashboardLayout({
                       tone={streamStatus === "connected" ? "good" : "neutral"}
                     />
                   </div>
+                  <div className="flex items-center justify-between px-4 py-3">
+                    <span className="font-medium text-slate-600">RAG Incident Memory</span>
+                    <StatusPill
+                      label={
+                        health?.rag_enabled !== false
+                          ? `ChromaDB · ${health?.rag_indexed_count ?? 0} docs`
+                          : "Unavailable"
+                      }
+                      tone={health?.rag_enabled !== false ? "good" : "warn"}
+                    />
+                  </div>
                 </div>
 
                 <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-[11px] text-emerald-900">

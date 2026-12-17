@@ -13,7 +13,7 @@ COPY alembic ./alembic
 COPY app ./app
 
 RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser \
-    && mkdir -p /app/data/incident_register \
+    && mkdir -p /app/data/incident_register /app/data/chroma_rag \
     && chown -R appuser:appgroup /app
 
 USER appuser

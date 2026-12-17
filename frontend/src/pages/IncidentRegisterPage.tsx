@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { CheckCircle2, FileLock2, Loader2, RotateCcw, ShieldAlert, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Download, FileLock2, FileText, Loader2, RotateCcw, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { IncidentRegisterEntry, RegisterVerifyResult } from "../types/api";
 import type { ViewMode } from "../layouts/DashboardLayout";
 import { PaginationBar, usePagination } from "../components/Pagination";
 import { SeverityBadge, StatusPill } from "../components/SeverityBadge";
+import { api } from "../services/api";
 
 interface IncidentRegisterPageProps {
   entries: IncidentRegisterEntry[];
@@ -19,8 +20,22 @@ export function IncidentRegisterPage({
   onVerifyChain,
 }: IncidentRegisterPageProps) {
   const [verifying, setVerifying] = useState(false);
+  const [exporting, setExporting] = useState<"pdf" | "md" | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [tamperDemoActive, setTamperDemoActive] = useState(false);
   const registerPagination = usePagination(entries, 6);
+
+  const handleExport = async (fmt: "pdf" | "md") => {
+    setExportError(null);
+    setExporting(fmt);
+    try {
+      await api.downloadComplianceReport(fmt);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : "Failed to export compliance report");
+    } finally {
+      setExporting(null);
+    }
+  };
 
   const handleVerify = async () => {
     setVerifying(true);
@@ -73,8 +88,22 @@ export function IncidentRegisterPage({
             )}
             {verifying ? "Verifying Chain..." : "Verify Hash-Chain Integrity"}
           </button>
+
+          <button type="button" onClick={() => void handleExport("md")} disabled={exporting !== null} className="btn-tactile">
+            <FileText className="h-4 w-4 text-slate-700" />
+            {exporting === "md" ? "Exporting..." : "Export Markdown"}
+          </button>
+
+          <button type="button" onClick={() => void handleExport("pdf")} disabled={exporting !== null} className="btn-tactile-primary">
+            <Download className="h-4 w-4 text-slate-800" />
+            {exporting === "pdf" ? "Generating PDF..." : "Export Audit PDF"}
+          </button>
         </div>
       </div>
+
+      {exportError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800">{exportError}</div>
+      )}
 
       {/* Live Real DB Verification Banner */}
       {verifyResult && (

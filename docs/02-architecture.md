@@ -73,8 +73,10 @@ flowchart LR
 5. **Security & Access Control Layer (`backend/app/api/deps.py`, `backend/app/services/auth/`)**
    - **JWT + RBAC:** HS256 signed session tokens with two roles (`Incident Manager` for write/containment/simulation and `Viewer` for read-only observation).
    - **Webhook & Signal Auth:** Bitbucket deploys validate `X-Hub-Signature-256` HMAC-SHA256 / `X-Webhook-Secret`; ASFF & EventBridge ingestion validate `X-API-Key`, `X-Hub-Signature-256` HMAC-SHA256, or `Incident Manager` Bearer JWT.
-6. **Immutable Incident Register (`backend/app/services/incident_register/`)**
+6. **Immutable Incident Register & Compliance Reports (`backend/app/services/incident_register/`, `backend/app/services/reporting/`)**
    - Append-only table storing `prev_hash` + `record_hash` (SHA-256 chain) so tampering with historical incidents is detectable immediately.
-   - Supports exporting canonical JSON evidence bundles to `S3 Object Lock (WORM)` when AWS is connected.
-7. **Local Blue Team Simulator (`backend/app/services/simulator/`)**
+   - Supports exporting canonical JSON evidence bundles to `S3 Object Lock (WORM)` when AWS is connected, plus downloadable **PDF** and **Markdown** forensic & PCI compliance audit reports (`/api/reports/*`).
+7. **Local RAG Historical Incident Memory (`backend/app/services/rag/`)**
+   - Persistent **ChromaDB** vector store embedded via `sentence-transformers/all-MiniLM-L6-v2` indexing curated Blue Team runbooks, resolved findings, and Break-Glass outcomes (`/api/rag/*`) to surface similar past incidents inside Triage investigations.
+8. **Local Blue Team Simulator (`backend/app/services/simulator/`)**
    - Fires authentic ASFF & EventBridge events covering all 5 signal sources so the entire workflow works locally with `$0` AWS spend.

@@ -11,6 +11,9 @@ export interface HealthResponse {
   p3_digest_schedule_enabled?: boolean;
   p3_digest_interval_minutes?: number;
   sse_clients_connected?: number;
+  rag_enabled?: boolean;
+  rag_indexed_count?: number;
+  embedding_model_name?: string;
   rbac_enforced?: boolean;
   break_glass_live_enabled: boolean;
   aws_live_configured: boolean;
@@ -78,6 +81,20 @@ export interface AsyncIngestAccepted {
   queued: number;
   finding_uids: string[];
   message: string;
+}
+
+export interface RagMatch {
+  doc_id: string;
+  title: string;
+  severity_score: "P1" | "P2" | "P3" | string;
+  matched_rule: string;
+  service_name: string;
+  root_cause: string;
+  verified_fix: string;
+  source_kind: string;
+  similarity_score: number;
+  finding_uid?: string | null;
+  verified: boolean;
 }
 
 export interface SecurityFinding {

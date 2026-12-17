@@ -16,6 +16,9 @@ class HealthResponse(BaseModel):
     p3_digest_schedule_enabled: bool = True
     p3_digest_interval_minutes: int = 1440
     sse_clients_connected: int = 0
+    rag_enabled: bool = True
+    rag_indexed_count: int = 0
+    embedding_model_name: str = "sentence-transformers/all-MiniLM-L6-v2"
     rbac_enforced: bool = True
     break_glass_live_enabled: bool
     aws_live_configured: bool
