@@ -33,9 +33,16 @@ npm run dev
 ```
 Open `http://127.0.0.1:5174` in your browser.
 
-### 3. Run Automated Tests
+### 3. Run the Full Production Stack in Docker (PostgreSQL + Backend + Nginx SSE)
 ```powershell
-# Backend tests (Phases 1-3)
+cd C:\Users\lasya\OneDrive\Desktop\blue-team-triage-agent
+docker compose up --build
+```
+Open `http://localhost:5174` (automatically runs Alembic migrations on PostgreSQL and proxies `/api/events/stream` cleanly).
+
+### 4. Run Automated Tests
+```powershell
+# Backend tests (all phases + Alembic)
 C:\Users\lasya\OneDrive\Desktop\blue-team-triage-agent\backend\.venv\Scripts\python.exe -m pytest C:\Users\lasya\OneDrive\Desktop\blue-team-triage-agent\backend\tests -v
 
 # Frontend tests & production build

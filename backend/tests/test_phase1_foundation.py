@@ -11,6 +11,7 @@ def test_health_and_safe_defaults(client):
     data = resp.json()
     assert data["status"] == "ok"
     assert data["database_connected"] is True
+    assert data["database_backend"] == "sqlite"
     assert data["alert_dry_run"] is True
     assert data["alert_cooldown_minutes"] == 15
     assert data["p3_digest_schedule_enabled"] is False

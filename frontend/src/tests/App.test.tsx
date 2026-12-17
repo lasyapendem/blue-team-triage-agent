@@ -7,6 +7,7 @@ const MOCK_RESPONSES: Record<string, unknown> = {
     status: "ok",
     app_name: "Blue Team Security Triage Agent",
     database_connected: true,
+    database_backend: "sqlite",
     ollama_base_url: "http://localhost:11434",
     ollama_configured_model: "qwen2.5:7b",
     ollama_available: true,

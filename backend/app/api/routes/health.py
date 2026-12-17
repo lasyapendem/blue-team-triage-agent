@@ -6,7 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.database.session import get_db
+from app.database.session import detect_database_backend, get_db
 from app.schemas.common import HealthResponse
 from app.services.events import event_bus
 
@@ -38,6 +38,7 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
         status="ok" if db_ok else "degraded",
         app_name=settings.app_name,
         database_connected=db_ok,
+        database_backend=detect_database_backend(settings.database_url),
         ollama_base_url=settings.ollama_base_url,
         ollama_configured_model=settings.ollama_model,
         ollama_available=check_ollama_reachable(settings.ollama_base_url),

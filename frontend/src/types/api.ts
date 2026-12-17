@@ -2,6 +2,7 @@ export interface HealthResponse {
   status: string;
   app_name: string;
   database_connected: boolean;
+  database_backend?: string;
   ollama_base_url: string;
   ollama_configured_model: string;
   ollama_available: boolean;

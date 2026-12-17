@@ -7,6 +7,7 @@ class HealthResponse(BaseModel):
     status: str
     app_name: str
     database_connected: bool
+    database_backend: str = "sqlite"
     ollama_base_url: str
     ollama_configured_model: str
     ollama_available: bool

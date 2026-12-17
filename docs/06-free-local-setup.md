@@ -9,7 +9,8 @@ This project runs **100% free locally on Windows 11** without needing a paid Ope
 | Component | Free Local Choice | Cost | Notes |
 | --- | --- | --- | --- |
 | **LLM Summarizer** | **Ollama (`qwen2.5:7b` or `qwen2.5:3b`)** | **$0** | Offline fallback summary runs automatically if Ollama is stopped. |
-| **Database** | **SQLite** (`blue_team_triage.db`) | **$0** | Stores findings, Context Store, and hash-chained Incident Register. |
+| **Database** | **SQLite** locally OR **PostgreSQL 16 + Alembic** (Docker) | **$0** | Stores findings, Context Store, and hash-chained Incident Register safely across upgrades. |
+| **Container Runtime** | **Docker Compose** (`postgres` + `backend` + `frontend` Nginx) | **$0** | Reaches host Ollama at `host.docker.internal:11434` and keeps `/api/events/stream` SSE unbuffered. |
 | **P1 / P2 Phone Page** | **Twilio Free Trial** *(optional)* | **$0** | Can call/text your verified phone number using free trial credits; leave `ALERT_DRY_RUN=true` until keys are added. |
 | **P3 Daily Digest** | **Slack Free Plan Incoming Webhook** *(optional)* | **$0** | Free Slack workspace allows up to 10 incoming webhooks; dry-run logs payloads locally when unset. |
 | **CI/CD Deploy Feed** | **Bitbucket Cloud Free Plan Webhook** *(optional)* | **$0** | Sends pipeline `IN_PROGRESS` / `SUCCESSFUL` events (or trigger via built-in simulator). |

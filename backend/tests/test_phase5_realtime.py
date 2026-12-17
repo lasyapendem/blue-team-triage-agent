@@ -4,8 +4,12 @@ import asyncio
 import json
 
 import httpx
+from alembic import command
+from sqlalchemy import inspect
 from sqlalchemy.orm import sessionmaker
 
+from app.database.init_db import get_alembic_config
+from app.database.session import build_engine, detect_database_backend, normalize_database_url
 from app.services.alerting import run_scheduled_p3_digest_once
 from app.services.events import event_bus
 
@@ -110,3 +114,36 @@ def test_scheduled_p3_digest_marks_digested_at_and_skips_empty_batches(client, d
     # Second scheduler cycle sees zero unsent P3 findings -> returns None cleanly (no spam)
     second_delivery = run_scheduled_p3_digest_once(session_factory=session_factory)
     assert second_delivery is None
+
+
+def test_alembic_migrations_match_models_and_normalize_postgres_urls(tmp_path):
+    assert normalize_database_url("postgres://user:pw@db:5432/app") == "postgresql+psycopg://user:pw@db:5432/app"
+    assert normalize_database_url("postgresql://user:pw@db:5432/app") == "postgresql+psycopg://user:pw@db:5432/app"
+    assert detect_database_backend("postgresql://user:pw@db:5432/app") == "postgresql"
+    assert detect_database_backend("sqlite:///./data/test.db") == "sqlite"
+
+    db_path = tmp_path / "alembic_schema.db"
+    cfg = get_alembic_config(f"sqlite:///{db_path.as_posix()}")
+    command.upgrade(cfg, "head")
+    command.check(cfg)
+
+    eng = build_engine(f"sqlite:///{db_path.as_posix()}")
+    try:
+        tables = set(inspect(eng).get_table_names())
+    finally:
+        eng.dispose()
+    assert {
+        "user_accounts",
+        "known_ips",
+        "deploy_windows",
+        "asset_owners",
+        "security_findings",
+        "triage_results",
+        "alert_deliveries",
+        "break_glass_actions",
+        "incident_register",
+        "alembic_version",
+    }.issubset(tables)
+
+    command.downgrade(cfg, "base")
+    command.upgrade(cfg, "head")

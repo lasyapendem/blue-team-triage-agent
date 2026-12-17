@@ -1,0 +1,80 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: blueteam-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-blueteam}
+      POSTGRES_USER: ${POSTGRES_USER:-blueteam}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-blueteam_local_pass}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-blueteam} -d ${POSTGRES_DB:-blueteam}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: blueteam-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8010:8010"
+    volumes:
+      - incident_register_data:/app/data/incident_register
+    environment:
+      APP_NAME: ${APP_NAME:-Blue Team Security Triage Agent}
+      APP_ENV: ${APP_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      CORS_ORIGINS: ${DOCKER_CORS_ORIGINS:-http://localhost:5174,http://127.0.0.1:5174,http://localhost:5173}
+      AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:-dev-only-blue-team-local-jwt-secret-change-in-prod}
+      AUTH_TOKEN_EXPIRE_MINUTES: ${AUTH_TOKEN_EXPIRE_MINUTES:-480}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-blueteam}:${POSTGRES_PASSWORD:-blueteam_local_pass}@postgres:5432/${POSTGRES_DB:-blueteam}
+      INCIDENT_REGISTER_EXPORT_DIR: /app/data/incident_register
+      OLLAMA_BASE_URL: ${DOCKER_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-90}
+      ALERT_DRY_RUN: ${ALERT_DRY_RUN:-true}
+      ALERT_COOLDOWN_MINUTES: ${ALERT_COOLDOWN_MINUTES:-15}
+      P3_DIGEST_SCHEDULE_ENABLED: ${P3_DIGEST_SCHEDULE_ENABLED:-true}
+      P3_DIGEST_INTERVAL_MINUTES: ${P3_DIGEST_INTERVAL_MINUTES:-1440}
+      TWILIO_ALERT_CHANNEL: ${TWILIO_ALERT_CHANNEL:-auto}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:-}
+      TWILIO_VOICE_URL: ${TWILIO_VOICE_URL:-https://demo.twilio.com/docs/voice.xml}
+      TWILIO_WHATSAPP_FROM: ${TWILIO_WHATSAPP_FROM:-whatsapp:+14155238886}
+      DEFAULT_INCIDENT_MANAGER_PHONE: ${DEFAULT_INCIDENT_MANAGER_PHONE:-}
+      PAGERDUTY_ROUTING_KEY: ${PAGERDUTY_ROUTING_KEY:-}
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      BITBUCKET_WEBHOOK_SECRET: ${BITBUCKET_WEBHOOK_SECRET:-}
+      INGEST_API_KEY: ${INGEST_API_KEY:-}
+      INGEST_HMAC_SECRET: ${INGEST_HMAC_SECRET:-}
+      BREAK_GLASS_LIVE_ENABLED: ${BREAK_GLASS_LIVE_ENABLED:-false}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      S3_WORM_BUCKET_NAME: ${S3_WORM_BUCKET_NAME:-}
+      S3_WORM_RETENTION_DAYS: ${S3_WORM_RETENTION_DAYS:-365}
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: blueteam-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "5174:80"
+
+volumes:
+  pg_data:
+  incident_register_data:
