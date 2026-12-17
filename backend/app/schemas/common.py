@@ -12,6 +12,9 @@ class HealthResponse(BaseModel):
     ollama_available: bool
     alert_dry_run: bool
     alert_cooldown_minutes: int = 15
+    p3_digest_schedule_enabled: bool = True
+    p3_digest_interval_minutes: int = 1440
+    sse_clients_connected: int = 0
     rbac_enforced: bool = True
     break_glass_live_enabled: bool
     aws_live_configured: bool

@@ -32,6 +32,7 @@ def to_triage_read(tr: TriageResult) -> TriageResultRead:
         recommended_next_steps=json.loads(tr.recommended_next_steps_json),
         model_name=tr.model_name,
         generation_mode=tr.generation_mode,
+        digested_at=tr.digested_at,
         created_at=tr.created_at,
     )
 

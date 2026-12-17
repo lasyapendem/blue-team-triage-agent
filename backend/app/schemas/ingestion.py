@@ -50,3 +50,10 @@ class SecurityFindingRead(BaseModel):
     triage_status: str
     observed_at: datetime
     created_at: datetime
+
+
+class AsyncIngestAccepted(BaseModel):
+    status: str = "accepted"
+    queued: int
+    finding_uids: list[str]
+    message: str

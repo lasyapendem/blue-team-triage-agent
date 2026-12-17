@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     # Alerting & Notifications (Dry-run safe default)
     alert_dry_run: bool = True
     alert_cooldown_minutes: int = 15
+    p3_digest_schedule_enabled: bool = True
+    p3_digest_interval_minutes: int = 1440
     # auto | sms | voice | whatsapp | pagerduty
     twilio_alert_channel: str = "auto"
     twilio_account_sid: str = ""

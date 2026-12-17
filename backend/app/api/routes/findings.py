@@ -42,6 +42,7 @@ def read_finding_detail(
     finding = db.scalar(
         select(SecurityFinding)
         .options(selectinload(SecurityFinding.triage_result))
+        .execution_options(populate_existing=True)
         .where(SecurityFinding.finding_uid == finding_uid)
     )
     if not finding:

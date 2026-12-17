@@ -7,6 +7,9 @@ export interface HealthResponse {
   ollama_available: boolean;
   alert_dry_run: boolean;
   alert_cooldown_minutes?: number;
+  p3_digest_schedule_enabled?: boolean;
+  p3_digest_interval_minutes?: number;
+  sse_clients_connected?: number;
   rbac_enforced?: boolean;
   break_glass_live_enabled: boolean;
   aws_live_configured: boolean;
@@ -65,7 +68,15 @@ export interface TriageResult {
   recommended_next_steps: string[];
   model_name: string;
   generation_mode: string;
+  digested_at?: string | null;
   created_at: string;
+}
+
+export interface AsyncIngestAccepted {
+  status: string;
+  queued: number;
+  finding_uids: string[];
+  message: string;
 }
 
 export interface SecurityFinding {

@@ -13,6 +13,7 @@ def test_health_and_safe_defaults(client):
     assert data["database_connected"] is True
     assert data["alert_dry_run"] is True
     assert data["alert_cooldown_minutes"] == 15
+    assert data["p3_digest_schedule_enabled"] is False
     assert data["rbac_enforced"] is True
     assert data["break_glass_live_enabled"] is False
 

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.database.session import get_db
 from app.schemas.common import HealthResponse
+from app.services.events import event_bus
 
 router = APIRouter(prefix="/health", tags=["Health"])
 
@@ -42,6 +43,9 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
         ollama_available=check_ollama_reachable(settings.ollama_base_url),
         alert_dry_run=settings.alert_dry_run,
         alert_cooldown_minutes=settings.alert_cooldown_minutes,
+        p3_digest_schedule_enabled=settings.p3_digest_schedule_enabled,
+        p3_digest_interval_minutes=settings.p3_digest_interval_minutes,
+        sse_clients_connected=event_bus.subscriber_count(),
         rbac_enforced=True,
         break_glass_live_enabled=settings.break_glass_live_enabled,
         aws_live_configured=bool(settings.s3_worm_bucket_name),

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.config import get_settings
 from app.models.actions import AlertDelivery
 from app.models.finding import SecurityFinding, TriageResult
+from app.services.events import event_bus
 
 logger = logging.getLogger(__name__)
 
@@ -179,6 +180,17 @@ def _save_alert_delivery(
     db.add(row)
     db.commit()
     db.refresh(row)
+    event_bus.publish_event(
+        "alert_dispatched",
+        {
+            "delivery_id": row.id,
+            "channel": row.channel,
+            "severity_score": row.severity_score,
+            "recipient": row.recipient,
+            "status": row.status,
+            "dedup_key": row.dedup_key,
+        },
+    )
     return row
 
 
@@ -363,20 +375,29 @@ def dispatch_finding_alert(
     )
 
 
-def send_p3_slack_digest(db: Session) -> AlertDelivery:
-    """Bundle P3 findings into a single Slack daily digest without alert fatigue."""
+def send_p3_slack_digest(
+    db: Session,
+    *,
+    only_unsent: bool = True,
+    skip_if_empty: bool = False,
+) -> AlertDelivery | None:
+    """Bundle undigested P3 findings into a single Slack daily digest without duplicate noise."""
     settings = get_settings()
-    p3_findings = db.scalars(
+    stmt = (
         select(SecurityFinding)
         .join(TriageResult, TriageResult.finding_id == SecurityFinding.id)
         .options(selectinload(SecurityFinding.triage_result))
         .where(TriageResult.severity_score == "P3")
-        .order_by(SecurityFinding.created_at.desc())
-        .limit(25)
-    ).all()
+    )
+    if only_unsent:
+        stmt = stmt.where(TriageResult.digested_at.is_(None))
+    p3_findings = db.scalars(stmt.order_by(SecurityFinding.created_at.desc()).limit(25)).all()
+
+    if skip_if_empty and not p3_findings:
+        return None
 
     if not p3_findings:
-        digest_text = "*Blue Team P3 Daily Digest*: 0 low-priority findings recorded."
+        digest_text = "*Blue Team P3 Daily Digest*: 0 new undigested low-priority findings."
     else:
         lines = [f"*Blue Team P3 Daily Digest* ({len(p3_findings)} low-priority/expected events):"]
         for f in p3_findings:
@@ -397,19 +418,23 @@ def send_p3_slack_digest(db: Session) -> AlertDelivery:
         status = "dry_run"
         provider_resp = "Simulated locally (ALERT_DRY_RUN=true or SLACK_WEBHOOK_URL unset)."
 
-    row = AlertDelivery(
+    if p3_findings and status in {"sent", "dry_run"}:
+        digested_stamp = datetime.now(timezone.utc)
+        for f in p3_findings:
+            if f.triage_result is not None:
+                f.triage_result.digested_at = digested_stamp
+
+    return _save_alert_delivery(
+        db,
         finding_id=None,
         channel="slack_digest",
         severity_score="P3",
         recipient="#blue-team-digest",
         status=status,
+        dedup_key=None,
         message_preview=digest_text,
         provider_response=provider_resp,
     )
-    db.add(row)
-    db.commit()
-    db.refresh(row)
-    return row
 
 
 def list_alert_deliveries(db: Session, limit: int = 100) -> list[AlertDelivery]:

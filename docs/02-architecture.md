@@ -54,8 +54,9 @@ flowchart LR
 
 ## 2. Component Responsibilities
 
-1. **Ingestion Layer (`backend/app/services/ingestion/`)**
+1. **Ingestion Layer (`backend/app/services/ingestion/`, `backend/app/api/routes/ingest.py`)**
    - Normalizes incoming **ASFF JSON** findings (`GuardDuty`, `Inspector`, `Security Hub`), custom **EventBridge** alerts, and **Bitbucket** pipeline webhooks.
+   - Supports synchronous (`201`) and non-blocking queued asynchronous (`?async_mode=true` -> `202 Accepted` background worker) triage + live SSE push (`GET /api/events/stream`).
    - Preserves original raw event payload for auditability.
 2. **Context Store (`backend/app/services/context_store/`)**
    - **`known_ips`**: IPv4/CIDR allowlist (`Office VPN`, `Bitbucket Runner`, `Partner Bank`).
@@ -67,7 +68,7 @@ flowchart LR
    - **Plain-English Briefing:** Calls local `Ollama` (`OLLAMA_MODEL`) using a strict JSON prompt; falls back to deterministic template synthesis if Ollama is offline.
 4. **Notification & Action Dispatchers (`backend/app/services/alerting/`, `backend/app/services/break_glass/`)**
    - **P1 / P2 Page:** Dispatches SMS / Voice alert via `Twilio` (or `PagerDuty` webhook), honoring `ALERT_DRY_RUN=true` when keys are absent, with **Alert Storm Cooldown Deduplication** (`ALERT_COOLDOWN_MINUTES`, default 15m -> `suppressed_cooldown`).
-   - **P3 Daily Digest:** Queues P3 items and batches them into one concise Slack webhook digest.
+   - **P3 Daily Digest:** Tracks `TriageResult.digested_at` and runs an automated background scheduler (`scheduler.py`, configurable via `P3_DIGEST_INTERVAL_MINUTES`) to batch undigested P3 items into one Slack webhook digest without duplicates.
    - **Break-Glass Runner:** Executes `waf_block_all`, `pause_payouts`, `disable_key`, or `scale_to_0` only via JWT-authenticated `Incident Manager` approval (`approved_by` stamped server-side; `dry_run` by default; `boto3` SSM only when `BREAK_GLASS_LIVE_ENABLED=true`).
 5. **Security & Access Control Layer (`backend/app/api/deps.py`, `backend/app/services/auth/`)**
    - **JWT + RBAC:** HS256 signed session tokens with two roles (`Incident Manager` for write/containment/simulation and `Viewer` for read-only observation).

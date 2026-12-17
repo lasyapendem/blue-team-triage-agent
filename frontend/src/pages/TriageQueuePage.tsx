@@ -195,7 +195,11 @@ export function TriageQueuePage({
                 >
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <SeverityBadge severity={tr?.severity_score} />
+                      {tr ? (
+                        <SeverityBadge severity={tr.severity_score} />
+                      ) : (
+                        <StatusPill label="Triaging..." tone="warn" />
+                      )}
                       <StatusPill
                         label={viewMode === "human" ? getDetectorFriendlyName(f.source_detector) : f.source_detector}
                         tone="neutral"

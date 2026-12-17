@@ -12,6 +12,9 @@ const MOCK_RESPONSES: Record<string, unknown> = {
     ollama_available: true,
     alert_dry_run: true,
     alert_cooldown_minutes: 15,
+    p3_digest_schedule_enabled: true,
+    p3_digest_interval_minutes: 1440,
+    sse_clients_connected: 1,
     rbac_enforced: true,
     break_glass_live_enabled: false,
     aws_live_configured: false,
@@ -225,6 +228,7 @@ describe("Blue Team Security Triage Minimal UI", () => {
     expect(screen.getByText("SQLite WAL Connected")).toBeInTheDocument();
     expect(screen.getByText("JWT HS256 · Incident Manager")).toBeInTheDocument();
     expect(screen.getByText("15 min dedup")).toBeInTheDocument();
+    expect(screen.getByText("Scheduled (1440m)")).toBeInTheDocument();
     // Settings modal locks background scroll and unlocks cleanly on close
     expect(document.body.style.overflow).toBe("hidden");
     fireEvent.click(screen.getByRole("button", { name: /Close settings/i }));

@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { ArrowRight, Loader2, Play, Rocket, Sparkles } from "lucide-react";
-import type { SecurityFinding, SimulatorScenario } from "../types/api";
+import { ArrowRight, Loader2, Play, Radio, Rocket, Sparkles } from "lucide-react";
+import type { AsyncIngestAccepted, SecurityFinding, SimulatorScenario } from "../types/api";
 import type { ViewMode } from "../layouts/DashboardLayout";
 import { SeverityBadge, StatusPill } from "../components/SeverityBadge";
 import { getHumanHeadline } from "../utils/whatIfScorer";
@@ -11,6 +11,7 @@ interface SimulatorPageProps {
   userRole: string;
   onRunScenario: (scenarioKey: string) => Promise<SecurityFinding>;
   onRunAllScenarios: () => Promise<SecurityFinding[]>;
+  onRunAsyncWebhookTest: () => Promise<AsyncIngestAccepted>;
   onOpenTriageQueue: () => void;
 }
 
@@ -47,15 +48,18 @@ export function SimulatorPage({
   userRole,
   onRunScenario,
   onRunAllScenarios,
+  onRunAsyncWebhookTest,
   onOpenTriageQueue,
 }: SimulatorPageProps) {
   const canManage = userRole === "Incident Manager";
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [lastResults, setLastResults] = useState<SecurityFinding[]>([]);
+  const [asyncAccepted, setAsyncAccepted] = useState<AsyncIngestAccepted | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const handleSingle = async (key: string) => {
     setError(null);
+    setAsyncAccepted(null);
     setBusyKey(key);
     try {
       const finding = await onRunScenario(key);
@@ -69,12 +73,27 @@ export function SimulatorPage({
 
   const handleAll = async () => {
     setError(null);
+    setAsyncAccepted(null);
     setBusyKey("__all__");
     try {
       const findings = await onRunAllScenarios();
       setLastResults(findings);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Batch simulation failed");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleAsyncStreamTest = async () => {
+    setError(null);
+    setLastResults([]);
+    setBusyKey("__async__");
+    try {
+      const res = await onRunAsyncWebhookTest();
+      setAsyncAccepted(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Async queue webhook failed");
     } finally {
       setBusyKey(null);
     }
@@ -90,15 +109,47 @@ export function SimulatorPage({
           </p>
         </div>
 
-        <button type="button" onClick={handleAll} disabled={!canManage || busyKey !== null} className="btn-tactile-primary py-2.5 text-sm">
-          {busyKey === "__all__" ? (
-            <Loader2 className="h-4 w-4 animate-spin text-slate-700" />
-          ) : (
-            <Rocket className="h-4 w-4 text-slate-700" />
-          )}
-          {busyKey === "__all__" ? "Simulating All 6..." : "Run All 6 Scenarios"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleAsyncStreamTest}
+            disabled={!canManage || busyKey !== null}
+            className="btn-tactile py-2.5 text-sm"
+          >
+            {busyKey === "__async__" ? (
+              <Loader2 className="h-4 w-4 animate-spin text-slate-700" />
+            ) : (
+              <Radio className="h-4 w-4 text-emerald-600" />
+            )}
+            {busyKey === "__async__" ? "Queueing 202..." : "Fire Async Webhook (202)"}
+          </button>
+
+          <button type="button" onClick={handleAll} disabled={!canManage || busyKey !== null} className="btn-tactile-primary py-2.5 text-sm">
+            {busyKey === "__all__" ? (
+              <Loader2 className="h-4 w-4 animate-spin text-slate-700" />
+            ) : (
+              <Rocket className="h-4 w-4 text-slate-700" />
+            )}
+            {busyKey === "__all__" ? "Simulating All 6..." : "Run All 6 Scenarios"}
+          </button>
+        </div>
       </div>
+
+      {asyncAccepted && (
+        <div className="animate-dropdown-in flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 p-4 text-xs text-emerald-900">
+          <div className="flex items-center gap-2.5">
+            <Radio className="h-4 w-4 animate-pulse text-emerald-600" />
+            <div>
+              <span className="font-semibold">HTTP 202 Accepted ({asyncAccepted.finding_uids.join(", ")}): </span>
+              <span>{asyncAccepted.message}</span>
+            </div>
+          </div>
+          <button type="button" onClick={onOpenTriageQueue} className="btn-tactile px-3 py-1.5">
+            Watch Live in Triage Queue
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {busyKey !== null && (
         <div className="animate-dropdown-in flex items-center gap-3 rounded-xl border border-slate-300 bg-slate-100/80 px-4 py-3 text-xs font-medium text-slate-700">

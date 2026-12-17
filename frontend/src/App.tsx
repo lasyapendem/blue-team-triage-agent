@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Radio, X } from "lucide-react";
 import { PageSkeleton } from "./components/LoadingSkeleton";
+import { useEventStream, type SseEventMessage } from "./hooks/useEventStream";
 import { DashboardLayout, type NavTab, type ViewMode } from "./layouts/DashboardLayout";
 import { ActionsBreakGlassPage } from "./pages/ActionsBreakGlassPage";
 import { ContextStorePage } from "./pages/ContextStorePage";
@@ -11,6 +13,7 @@ import { api, setAuthToken, setUnauthorizedHandler } from "./services/api";
 import type {
   AlertDelivery,
   AssetOwner,
+  AsyncIngestAccepted,
   AuthSession,
   BreakGlassAction,
   BreakGlassPlaybook,
@@ -75,9 +78,14 @@ export function App() {
 
   const [bgTargetFindingUid, setBgTargetFindingUid] = useState<string | null>(null);
   const [bgTargetPlaybookId, setBgTargetPlaybookId] = useState<string | null>(null);
+  const [liveToast, setLiveToast] = useState<{ title: string; detail: string } | null>(null);
+  const sseRefreshTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
-  const refreshAll = useCallback(async () => {
-    setLoading(true);
+  const refreshAll = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [h, f, ips, owners, deploys, al, pbs, bgh, reg, sc] = await Promise.all([
@@ -103,10 +111,14 @@ export function App() {
       setRegisterEntries(reg);
       setScenarios(sc);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to reach Blue Team backend");
+      if (!silent) {
+        setError(err instanceof Error ? err.message : "Failed to reach Blue Team backend");
+      }
     } finally {
-      setLoading(false);
-      setHasLoadedOnce(true);
+      if (!silent) {
+        setLoading(false);
+        setHasLoadedOnce(true);
+      }
     }
   }, []);
 
@@ -166,6 +178,57 @@ export function App() {
 
   const isSignedIn = Boolean(authSession);
 
+  const handleSseEvent = useCallback(
+    (msg: SseEventMessage) => {
+      if (sseRefreshTimerRef.current !== null) {
+        window.clearTimeout(sseRefreshTimerRef.current);
+      }
+      sseRefreshTimerRef.current = window.setTimeout(() => {
+        void refreshAll(true);
+      }, 150);
+
+      if (msg.event === "finding_triaged") {
+        const sev = String(msg.data.severity_score ?? "P2");
+        const title = String(msg.data.title ?? msg.data.finding_uid ?? "New security signal");
+        setLiveToast({
+          title: `Live Signal · ${sev}`,
+          detail: title,
+        });
+      } else if (msg.event === "finding_created") {
+        const title = String(msg.data.title ?? "Queued incoming security webhook");
+        setLiveToast({
+          title: "Queued Async Signal",
+          detail: title,
+        });
+      } else if (msg.event === "break_glass_executed") {
+        const pb = String(msg.data.playbook_id ?? "playbook");
+        setLiveToast({
+          title: "Break-Glass Recorded",
+          detail: `Playbook '${pb}' logged to Incident Register.`,
+        });
+      } else {
+        return;
+      }
+
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = window.setTimeout(() => setLiveToast(null), 5500);
+    },
+    [refreshAll],
+  );
+
+  const streamStatus = useEventStream({
+    token: authSession?.access_token ?? null,
+    enabled: isSignedIn,
+    onEvent: handleSseEvent,
+  });
+
+  useEffect(() => {
+    return () => {
+      if (sseRefreshTimerRef.current !== null) window.clearTimeout(sseRefreshTimerRef.current);
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     scrollPageToTop();
   }, [activeTab, isSignedIn]);
@@ -191,6 +254,7 @@ export function App() {
       health={health}
       p1Count={p1Count}
       loading={loading}
+      streamStatus={streamStatus}
       onRefresh={() => void refreshAll()}
       userEmail={authUser.email}
       userRole={authUser.role}
@@ -302,10 +366,49 @@ export function App() {
                 await refreshAll();
                 return list;
               }}
+              onRunAsyncWebhookTest={async () => {
+                const accepted = await api.ingestEventBridge(
+                  {
+                    rule_name: "deploy_key_outside_pipeline",
+                    source_ip: "203.0.113.77",
+                    actor: "bitbucket-deploy-bot",
+                    access_key_id: "AKIAIOSFODNN7EXAMPLE",
+                    service_name: "payout-service",
+                    is_simulated: true,
+                    summary: "Real-time async EventBridge webhook test: deploy key invoked UpdateService from untrusted IP.",
+                  },
+                  true,
+                );
+                await refreshAll(true);
+                return accepted as AsyncIngestAccepted;
+              }}
               onOpenTriageQueue={() => setActiveTab("triage")}
             />
           )}
         </>
+      )}
+
+      {liveToast && (
+        <div
+          role="status"
+          className="animate-modal-in fixed bottom-5 right-5 z-50 flex max-w-sm items-start gap-3 rounded-xl border border-slate-300 bg-white p-3.5 shadow-elevated"
+        >
+          <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700">
+            <Radio className="h-3.5 w-3.5 animate-pulse" />
+          </div>
+          <div className="min-w-0 flex-1 text-xs">
+            <p className="font-semibold text-slate-900">{liveToast.title}</p>
+            <p className="mt-0.5 line-clamp-2 text-slate-600">{liveToast.detail}</p>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss live notification"
+            onClick={() => setLiveToast(null)}
+            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       )}
     </DashboardLayout>
   );

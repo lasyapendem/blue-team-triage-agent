@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models.finding import SecurityFinding, TriageResult
 from app.services.context_store import enrich_finding_context
+from app.services.events import event_bus
 from app.services.incident_register import append_register_entry
 from app.services.triage.scorer import score_finding
 from app.services.triage.summarizer import generate_plain_english_briefing
@@ -71,6 +72,17 @@ def triage_finding(
             "recommended_next_steps": next_steps,
         },
     )
+    event_bus.publish_event(
+        "finding_triaged",
+        {
+            "finding_uid": finding.finding_uid,
+            "severity_score": decision.severity_score,
+            "matched_rule": decision.matched_rule,
+            "title": finding.title,
+            "service_name": finding.service_name,
+            "generation_mode": gen_mode,
+        },
+    )
     return triage
 
 
@@ -79,6 +91,7 @@ def list_triaged_findings(db: Session, severity: str | None = None, limit: int =
     stmt = (
         select(SecurityFinding)
         .options(selectinload(SecurityFinding.triage_result))
+        .execution_options(populate_existing=True)
         .order_by(SecurityFinding.created_at.desc(), SecurityFinding.id.desc())
     )
     if severity:

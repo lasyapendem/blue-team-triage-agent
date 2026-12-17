@@ -26,6 +26,7 @@ def isolated_env(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("INCIDENT_REGISTER_EXPORT_DIR", str(tmp_path / "incident_register"))
     monkeypatch.setenv("ALERT_DRY_RUN", "true")
     monkeypatch.setenv("ALERT_COOLDOWN_MINUTES", "15")
+    monkeypatch.setenv("P3_DIGEST_SCHEDULE_ENABLED", "false")
     monkeypatch.setenv("BREAK_GLASS_LIVE_ENABLED", "false")
     monkeypatch.setenv("AUTH_SECRET_KEY", "pytest-jwt-secret-key-for-testing")
     monkeypatch.setenv("BITBUCKET_WEBHOOK_SECRET", "pytest-bitbucket-hmac-secret")

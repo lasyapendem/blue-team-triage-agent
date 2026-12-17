@@ -30,6 +30,7 @@ class TriageResultRead(BaseModel):
     recommended_next_steps: list[str]
     model_name: str
     generation_mode: str
+    digested_at: datetime | None = None
     created_at: datetime
 
 

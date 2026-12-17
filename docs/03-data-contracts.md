@@ -1,7 +1,7 @@
 # Data Contracts & Schemas
 
 ## 1. AWS Security Finding Format (ASFF Input Contract)
-Endpoint: `POST /api/ingest/asff` (Auth: `X-API-Key`, `X-Hub-Signature-256` HMAC-SHA256, or `Incident Manager` Bearer JWT)
+Endpoint: `POST /api/ingest/asff` (Optional `?async_mode=true` returns `202 Accepted` and processes in background worker; Auth: `X-API-Key`, `X-Hub-Signature-256` HMAC-SHA256, or `Incident Manager` Bearer JWT)
 
 Minimum fields consumed from AWS Security Hub ASFF findings:
 ```json
@@ -43,7 +43,7 @@ Minimum fields consumed from AWS Security Hub ASFF findings:
 ---
 
 ## 2. Custom EventBridge Security Rule Contract
-Endpoint: `POST /api/ingest/eventbridge` (Auth: `X-API-Key`, `X-Hub-Signature-256` HMAC-SHA256, or `Incident Manager` Bearer JWT)
+Endpoint: `POST /api/ingest/eventbridge` (Optional `?async_mode=true` returns `202 Accepted` and processes in background worker; Auth: `X-API-Key`, `X-Hub-Signature-256` HMAC-SHA256, or `Incident Manager` Bearer JWT)
 
 Normalized schema for custom EventBridge rules (`deploy_key_outside_pipeline`, `root_login`, `iam_change`, `waf_spike`, `app_log_anomaly`):
 ```json
@@ -102,3 +102,14 @@ Every triaged finding appends one immutable row:
 - `recommended_break_glass` (nullable playbook name)
 - `prev_hash`, `record_hash` (SHA-256 over canonical fields + `prev_hash`)
 - `worm_exported` (bool), `worm_uri` (local path or `s3://...`)
+
+---
+
+## 6. Real-Time SSE Event Stream (`GET /api/events/stream`)
+Authenticated SSE stream (`Authorization: Bearer <token>`, `text/event-stream`) publishing:
+- `connected` (stream opened + subscriber count)
+- `finding_created` (async ingestion `202` queued finding)
+- `finding_triaged` (P1/P2/P3 scoring + AI briefing + WORM seal completed)
+- `alert_dispatched` (Twilio / PagerDuty / cooldown suppression / Slack digest recorded)
+- `break_glass_executed` (SSM playbook dry-run/live execution recorded)
+- `deploy_window_updated` (Bitbucket deploy window opened/closed)

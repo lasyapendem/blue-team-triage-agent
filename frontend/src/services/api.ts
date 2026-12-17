@@ -1,6 +1,7 @@
 import type {
   AlertDelivery,
   AssetOwner,
+  AsyncIngestAccepted,
   AuthLoginResponse,
   AuthStatusResponse,
   AuthUser,
@@ -69,16 +70,22 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ finding_uid: findingUid }),
     }),
-  ingestEventBridge: (payload: Record<string, unknown>) =>
-    request<SecurityFinding>("/ingest/eventbridge", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-  ingestAsff: (payload: Record<string, unknown>) =>
-    request<SecurityFinding[]>("/ingest/asff", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
+  ingestEventBridge: (payload: Record<string, unknown>, asyncMode = false) =>
+    request<SecurityFinding | AsyncIngestAccepted>(
+      asyncMode ? "/ingest/eventbridge?async_mode=true" : "/ingest/eventbridge",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    ),
+  ingestAsff: (payload: Record<string, unknown>, asyncMode = false) =>
+    request<SecurityFinding[] | AsyncIngestAccepted>(
+      asyncMode ? "/ingest/asff?async_mode=true" : "/ingest/asff",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    ),
 
   // Context Store
   getKnownIps: () => request<KnownIp[]>("/context/known-ips"),

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.config import get_settings
 from app.models.actions import BreakGlassAction
 from app.models.finding import SecurityFinding
+from app.services.events import event_bus
 from app.services.incident_register import append_register_entry
 
 PLAYBOOK_SPECS: dict[str, dict[str, str]] = {
@@ -133,6 +134,17 @@ def execute_break_glass(
             "target_resource": target,
             "approved_by": approved_by.strip(),
             "approval_reason": approval_reason.strip(),
+            "execution_mode": exec_mode,
+            "status": status,
+        },
+    )
+    event_bus.publish_event(
+        "break_glass_executed",
+        {
+            "action_uid": action.action_uid,
+            "playbook_id": playbook_id,
+            "target_resource": target,
+            "approved_by": approved_by.strip(),
             "execution_mode": exec_mode,
             "status": status,
         },

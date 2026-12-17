@@ -92,6 +92,7 @@ class TriageResult(Base):
     recommended_next_steps_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     model_name: Mapped[str] = mapped_column(String(120), nullable=False)
     generation_mode: Mapped[str] = mapped_column(String(40), nullable=False)  # ollama | deterministic_fallback
+    digested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     finding: Mapped["SecurityFinding"] = relationship(back_populates="triage_result")

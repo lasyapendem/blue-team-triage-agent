@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import type { HealthResponse } from "../types/api";
+import type { StreamStatus } from "../hooks/useEventStream";
 import { StatusPill } from "../components/SeverityBadge";
 import { useScrollLock } from "../hooks/useScrollLock";
 
@@ -32,6 +33,7 @@ interface DashboardLayoutProps {
   health: HealthResponse | null;
   p1Count: number;
   loading: boolean;
+  streamStatus?: StreamStatus;
   onRefresh: () => void;
   userEmail?: string;
   userRole?: string;
@@ -60,6 +62,7 @@ export function DashboardLayout({
   health,
   p1Count,
   loading,
+  streamStatus = "offline",
   onRefresh,
   userEmail,
   userRole,
@@ -245,6 +248,29 @@ export function DashboardLayout({
           </div>
 
           <div className="flex items-center gap-2">
+            {/* Real-Time SSE Live Status Pill */}
+            <div
+              title="Real-time Server-Sent Events stream"
+              className={`hidden items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold sm:inline-flex ${
+                streamStatus === "connected"
+                  ? "border-emerald-200 bg-emerald-50/90 text-emerald-700"
+                  : streamStatus === "connecting"
+                    ? "border-amber-200 bg-amber-50/90 text-amber-700"
+                    : "border-slate-300 bg-white/80 text-slate-500"
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  streamStatus === "connected"
+                    ? "animate-pulse bg-emerald-500"
+                    : streamStatus === "connecting"
+                      ? "bg-amber-500"
+                      : "bg-slate-400"
+                }`}
+              />
+              <span>{streamStatus === "connected" ? "Live" : streamStatus === "connecting" ? "Syncing" : "Polling"}</span>
+            </div>
+
             {/* Human vs Engineer Toggle */}
             <div className="inline-flex rounded-lg border border-slate-300 bg-white/85 p-0.5 shadow-sm">
               <button
@@ -395,6 +421,24 @@ export function DashboardLayout({
                   <div className="flex items-center justify-between px-4 py-3">
                     <span className="font-medium text-slate-600">Alert Storm Cooldown</span>
                     <StatusPill label={`${health?.alert_cooldown_minutes ?? 15} min dedup`} tone="info" />
+                  </div>
+                  <div className="flex items-center justify-between px-4 py-3">
+                    <span className="font-medium text-slate-600">Auto P3 Slack Digest</span>
+                    <StatusPill
+                      label={
+                        health?.p3_digest_schedule_enabled !== false
+                          ? `Scheduled (${health?.p3_digest_interval_minutes ?? 1440}m)`
+                          : "Manual Only"
+                      }
+                      tone={health?.p3_digest_schedule_enabled !== false ? "good" : "neutral"}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between px-4 py-3">
+                    <span className="font-medium text-slate-600">Live Stream (SSE)</span>
+                    <StatusPill
+                      label={`${health?.sse_clients_connected ?? (streamStatus === "connected" ? 1 : 0)} connected`}
+                      tone={streamStatus === "connected" ? "good" : "neutral"}
+                    />
                   </div>
                 </div>
 
