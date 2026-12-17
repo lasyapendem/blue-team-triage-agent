@@ -22,12 +22,13 @@ class AlertDelivery(Base):
     finding_id: Mapped[int | None] = mapped_column(
         ForeignKey("security_findings.id", ondelete="CASCADE"), index=True, nullable=True
     )
-    # twilio_sms | twilio_voice | pagerduty | slack_digest
+    # twilio_sms | twilio_voice | twilio_whatsapp | pagerduty | slack_digest
     channel: Mapped[str] = mapped_column(String(40), index=True, nullable=False)
     severity_score: Mapped[str] = mapped_column(String(10), nullable=False)
     recipient: Mapped[str] = mapped_column(String(160), nullable=False)
-    # dry_run | sent | failed
+    # dry_run | sent | failed | suppressed_cooldown
     status: Mapped[str] = mapped_column(String(30), nullable=False)
+    dedup_key: Mapped[str | None] = mapped_column(String(200), index=True, nullable=True)
     message_preview: Mapped[str] = mapped_column(Text, nullable=False)
     provider_response: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

@@ -3,7 +3,7 @@
 ## Safety Policy
 Break-glass actions immediately halt traffic, payouts, credentials, or running containers. Because an accidental trigger causes customer downtime:
 1. **`BREAK_GLASS_LIVE_ENABLED` defaults to `false`.** Local runs execute safe `dry_run` simulations and record exact AWS SSM payloads without touching AWS.
-2. **Human Approval Gate:** Every Break-glass request requires an explicit operator approval (`approved_by`, `approval_reason`) before execution, logged permanently into the Incident Register.
+2. **RBAC + Human Approval Gate:** Only an authenticated **Incident Manager** (`Bearer JWT`, verified role) can trigger Break-glass playbooks; `Viewer` accounts receive `403 Forbidden`. The backend stamps `approved_by` directly from the verified JWT session identity (never trusting client form overrides) alongside a mandatory `approval_reason`, and logs permanently into the Incident Register.
 3. **Never Bypass Rollback Documentation:** Each playbook defines its exact AWS API/SSM action and exact rollback procedure.
 
 ---

@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
+    # Authentication & RBAC (JWT HS256 signed session tokens)
+    auth_secret_key: str = "dev-only-blue-team-local-jwt-secret-change-in-prod"
+    auth_token_expire_minutes: int = 480
+
     # Database & Local Incident Register Storage
     database_url: str = Field(
         default=f"sqlite:///{(BACKEND_DIR / 'data' / 'blue_team_triage.db').as_posix()}"
@@ -38,6 +42,7 @@ class Settings(BaseSettings):
 
     # Alerting & Notifications (Dry-run safe default)
     alert_dry_run: bool = True
+    alert_cooldown_minutes: int = 15
     # auto | sms | voice | whatsapp | pagerduty
     twilio_alert_channel: str = "auto"
     twilio_account_sid: str = ""
@@ -49,8 +54,10 @@ class Settings(BaseSettings):
     pagerduty_routing_key: str = ""
     slack_webhook_url: str = ""
 
-    # Bitbucket Webhook Validation
+    # Ingestion & Webhook Security Validation
     bitbucket_webhook_secret: str = ""
+    ingest_api_key: str = ""
+    ingest_hmac_secret: str = ""
 
     # Break-Glass SSM Safety Gate (MUST stay false unless intentionally armed)
     break_glass_live_enabled: bool = False

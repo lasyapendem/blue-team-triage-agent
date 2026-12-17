@@ -1,7 +1,7 @@
 # Data Contracts & Schemas
 
 ## 1. AWS Security Finding Format (ASFF Input Contract)
-Endpoint: `POST /api/ingest/asff`
+Endpoint: `POST /api/ingest/asff` (Auth: `X-API-Key`, `X-Hub-Signature-256` HMAC-SHA256, or `Incident Manager` Bearer JWT)
 
 Minimum fields consumed from AWS Security Hub ASFF findings:
 ```json
@@ -43,7 +43,7 @@ Minimum fields consumed from AWS Security Hub ASFF findings:
 ---
 
 ## 2. Custom EventBridge Security Rule Contract
-Endpoint: `POST /api/ingest/eventbridge`
+Endpoint: `POST /api/ingest/eventbridge` (Auth: `X-API-Key`, `X-Hub-Signature-256` HMAC-SHA256, or `Incident Manager` Bearer JWT)
 
 Normalized schema for custom EventBridge rules (`deploy_key_outside_pipeline`, `root_login`, `iam_change`, `waf_spike`, `app_log_anomaly`):
 ```json
@@ -66,7 +66,7 @@ Normalized schema for custom EventBridge rules (`deploy_key_outside_pipeline`, `
 ---
 
 ## 3. Bitbucket Pipeline Webhook Contract
-Endpoint: `POST /api/webhooks/bitbucket`
+Endpoint: `POST /api/webhooks/bitbucket` (Auth: `X-Hub-Signature-256` / `X-Hub-Signature` HMAC-SHA256, `X-Webhook-Secret`, or `Incident Manager` Bearer JWT)
 
 ```json
 {

@@ -1,18 +1,18 @@
-"""Phase 3 verification tests: Alerting, Guarded Break-Glass SSM, and Simulator Scenarios."""
+"""Phase 3 verification tests: Alerting, Cooldown Dedup, Guarded Break-Glass SSM, and Simulator Scenarios."""
 
 import httpx
 
 from app.core.config import get_settings
 
 
-def test_simulator_run_all_six_scenarios_and_dry_run_alerts(client):
-    scenarios_resp = client.get("/api/simulate/scenarios")
+def test_simulator_run_all_six_scenarios_and_dry_run_alerts(client, manager_headers):
+    scenarios_resp = client.get("/api/simulate/scenarios", headers=manager_headers)
     assert scenarios_resp.status_code == 200
     scenarios = scenarios_resp.json()
     assert len(scenarios) == 6
     expected_by_key = {item["key"]: item["expected_severity"] for item in scenarios}
 
-    run_all_resp = client.post("/api/simulate/run-all")
+    run_all_resp = client.post("/api/simulate/run-all", headers=manager_headers)
     assert run_all_resp.status_code == 201
     findings = run_all_resp.json()
     assert len(findings) == 6
@@ -26,7 +26,7 @@ def test_simulator_run_all_six_scenarios_and_dry_run_alerts(client):
     assert actual_by_rule["inspector_critical_cve"]["triage_result"]["severity_score"] == expected_by_key["inspector_ecr_cve"]
 
     # P1/P2 (5 scenarios) should create dry-run immediate phone page alerts; P3 (1 scenario) waits for Slack digest
-    alerts_resp = client.get("/api/actions/alerts")
+    alerts_resp = client.get("/api/actions/alerts", headers=manager_headers)
     assert alerts_resp.status_code == 200
     alerts = alerts_resp.json()
     assert len(alerts) == 5
@@ -34,7 +34,7 @@ def test_simulator_run_all_six_scenarios_and_dry_run_alerts(client):
     assert all(a["severity_score"] in {"P1", "P2"} for a in alerts)
 
     # Trigger P3 Slack digest batching and confirm it includes the downgraded P3 finding
-    digest_resp = client.post("/api/actions/slack-digest")
+    digest_resp = client.post("/api/actions/slack-digest", headers=manager_headers)
     assert digest_resp.status_code == 201
     digest = digest_resp.json()
     assert digest["channel"] == "slack_digest"
@@ -44,24 +44,24 @@ def test_simulator_run_all_six_scenarios_and_dry_run_alerts(client):
     assert p3_uid in digest["message_preview"]
 
 
-def test_break_glass_requires_approval_and_logs_dry_run_to_worm_register(client):
-    playbooks_resp = client.get("/api/actions/break-glass/playbooks")
+def test_break_glass_requires_approval_and_logs_dry_run_to_worm_register(client, manager_headers):
+    playbooks_resp = client.get("/api/actions/break-glass/playbooks", headers=manager_headers)
     assert playbooks_resp.status_code == 200
     playbooks = playbooks_resp.json()
     assert {p["playbook_id"] for p in playbooks} == {"waf_block_all", "pause_payouts", "disable_key", "scale_to_0"}
 
-    sim_resp = client.post("/api/simulate/run", json={"scenario_key": "deploy_key_outside_pipeline"})
+    sim_resp = client.post("/api/simulate/run", headers=manager_headers, json={"scenario_key": "deploy_key_outside_pipeline"})
     assert sim_resp.status_code == 201
     finding_uid = sim_resp.json()["finding_uid"]
 
-    # Missing human approval must be rejected with HTTP 400
+    # Missing approval reason must be rejected with HTTP 400
     bad_resp = client.post(
         "/api/actions/break-glass/execute",
+        headers=manager_headers,
         json={
             "finding_uid": finding_uid,
             "playbook_id": "disable_key",
-            "approved_by": "   ",
-            "approval_reason": "Emergency containment",
+            "approval_reason": "   ",
         },
     )
     assert bad_resp.status_code == 400
@@ -69,48 +69,50 @@ def test_break_glass_requires_approval_and_logs_dry_run_to_worm_register(client)
     # Invalid playbook must be rejected with HTTP 400
     bad_pb_resp = client.post(
         "/api/actions/break-glass/execute",
+        headers=manager_headers,
         json={
             "finding_uid": finding_uid,
             "playbook_id": "delete_vpc",
-            "approved_by": "IncidentManager-Lasya",
             "approval_reason": "Trying unknown playbook",
         },
     )
     assert bad_pb_resp.status_code == 400
 
-    # Valid approval runs dry-run SSM payload and appends immutable Incident Register audit row
+    # Valid approval ignores client-spoofed approved_by and stamps verified JWT operator identity
     exec_resp = client.post(
         "/api/actions/break-glass/execute",
+        headers=manager_headers,
         json={
             "finding_uid": finding_uid,
             "playbook_id": "disable_key",
-            "approved_by": "IncidentManager-Lasya",
+            "approved_by": "Spoofed-Fake-User",
             "approval_reason": "Deploy key AKIAIOSFODNN7EXAMPLE used from untrusted IP 203.0.113.77",
         },
     )
     assert exec_resp.status_code == 201
     action = exec_resp.json()
+    assert action["approved_by"] == "Lasya Manager (lasya.manager@blueteam.local)"
     assert action["execution_mode"] == "dry_run"
     assert action["status"] == "simulated_ok"
     assert action["playbook_id"] == "disable_key"
     assert action["target_resource"] == "AKIAIOSFODNN7EXAMPLE"
     assert action["ssm_command_payload"]["DocumentName"] == "BlueTeam-DisableIamAccessKey"
 
-    history_resp = client.get("/api/actions/break-glass/history")
+    history_resp = client.get("/api/actions/break-glass/history", headers=manager_headers)
     assert history_resp.status_code == 200
     assert len(history_resp.json()) == 1
 
-    register_resp = client.get("/api/register")
+    register_resp = client.get("/api/register", headers=manager_headers)
     assert register_resp.status_code == 200
     entries = register_resp.json()
     assert any(e["event_kind"] == "break_glass_executed" for e in entries)
 
-    verify_resp = client.get("/api/register/verify")
+    verify_resp = client.get("/api/register/verify", headers=manager_headers)
     assert verify_resp.status_code == 200
     assert verify_resp.json()["valid"] is True
 
 
-def test_live_twilio_and_slack_mocked_dispatch(client, monkeypatch):
+def test_live_twilio_and_slack_mocked_dispatch_and_alert_storm_cooldown(client, manager_headers, monkeypatch):
     captured_posts: list[dict] = []
 
     class DummyResponse:
@@ -133,26 +135,33 @@ def test_live_twilio_and_slack_mocked_dispatch(client, monkeypatch):
     monkeypatch.setattr(httpx, "post", fake_post)
 
     # Trigger P1 scenario on seeded payout-service (+1555... placeholder yields to DEFAULT_INCIDENT_MANAGER_PHONE)
-    sim_resp = client.post("/api/simulate/run", json={"scenario_key": "waf_payout_spike"})
+    sim_resp = client.post("/api/simulate/run", headers=manager_headers, json={"scenario_key": "waf_payout_spike"})
     assert sim_resp.status_code == 201
 
+    # Firing the same P1 scenario immediately within cooldown window must NOT place a duplicate Twilio call
+    sim_dup = client.post("/api/simulate/run", headers=manager_headers, json={"scenario_key": "waf_payout_spike"})
+    assert sim_dup.status_code == 201
+
     # Trigger P3 Slack digest -> should post to Slack webhook
-    digest_resp = client.post("/api/actions/slack-digest")
+    digest_resp = client.post("/api/actions/slack-digest", headers=manager_headers)
     assert digest_resp.status_code == 201
 
-    alerts = client.get("/api/actions/alerts").json()
-    assert len(alerts) == 2
-    twilio_alert = next(a for a in alerts if a["channel"] == "twilio_sms")
+    alerts = client.get("/api/actions/alerts", headers=manager_headers).json()
+    assert len(alerts) == 3
+    twilio_alert = next(a for a in alerts if a["channel"] == "twilio_sms" and a["status"] == "sent")
+    cooldown_alert = next(a for a in alerts if a["status"] == "suppressed_cooldown")
     slack_alert = next(a for a in alerts if a["channel"] == "slack_digest")
-    assert twilio_alert["status"] == "sent"
     assert twilio_alert["recipient"] == "+15550001234"
+    assert cooldown_alert["dedup_key"] == twilio_alert["dedup_key"]
+    assert "cooldown" in (cooldown_alert["provider_response"] or "").lower()
     assert slack_alert["status"] == "sent"
     # Never expose secret token in persisted alert audit fields
     assert "super_secret_token_do_not_leak" not in str(twilio_alert)
+    # Only 1 Twilio HTTP POST + 1 Slack HTTP POST occurred despite 2 identical P1 WAF spikes
     assert len(captured_posts) == 2
 
 
-def test_twilio_572006_auto_escalates_to_voice_and_supports_whatsapp(client, monkeypatch):
+def test_twilio_572006_auto_escalates_to_voice_and_supports_whatsapp(client, manager_headers, monkeypatch):
     calls: list[dict] = []
 
     class Resp:
@@ -181,15 +190,15 @@ def test_twilio_572006_auto_escalates_to_voice_and_supports_whatsapp(client, mon
     get_settings.cache_clear()
     monkeypatch.setattr(httpx, "post", fake_post)
 
-    sim_voice = client.post("/api/simulate/run", json={"scenario_key": "root_login"})
+    sim_voice = client.post("/api/simulate/run", headers=manager_headers, json={"scenario_key": "root_login"})
     assert sim_voice.status_code == 201
 
     monkeypatch.setenv("TWILIO_ALERT_CHANNEL", "whatsapp")
     get_settings.cache_clear()
-    sim_wa = client.post("/api/simulate/run", json={"scenario_key": "waf_payout_spike"})
+    sim_wa = client.post("/api/simulate/run", headers=manager_headers, json={"scenario_key": "waf_payout_spike"})
     assert sim_wa.status_code == 201
 
-    deliveries = client.get("/api/actions/alerts").json()
+    deliveries = client.get("/api/actions/alerts", headers=manager_headers).json()
     assert any(d["channel"] == "twilio_voice" and d["status"] == "sent" for d in deliveries)
     assert any(d["channel"] == "twilio_whatsapp" and d["status"] == "sent" for d in deliveries)
     assert any(

@@ -5,14 +5,15 @@ import httpx
 from app.models.actions import IncidentRegisterEntry
 
 
-def test_context_downgrade_to_p3_during_active_bitbucket_deploy(client, monkeypatch):
+def test_context_downgrade_to_p3_during_active_bitbucket_deploy(client, manager_headers, monkeypatch):
     # Force fast offline fallback
     monkeypatch.setattr("app.services.triage.summarizer.httpx.post", lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("offline")))
 
-    client.post("/api/context/seed-defaults")
+    client.post("/api/context/seed-defaults", headers=manager_headers)
     # Start active Bitbucket pipeline for payout-service from trusted runner IP 34.199.54.11
     client.post(
         "/api/webhooks/bitbucket",
+        headers=manager_headers,
         json={
             "repository_slug": "payout-service",
             "pipeline_uuid": "{pipe-active-1}",
@@ -25,6 +26,7 @@ def test_context_downgrade_to_p3_during_active_bitbucket_deploy(client, monkeypa
 
     resp = client.post(
         "/api/ingest/eventbridge",
+        headers=manager_headers,
         json={
             "rule_name": "iam_change",
             "source_ip": "34.199.54.11",
@@ -43,13 +45,14 @@ def test_context_downgrade_to_p3_during_active_bitbucket_deploy(client, monkeypa
     assert triage["generation_mode"] == "deterministic_fallback"
 
 
-def test_p1_escalations_p2_inspector_and_hash_chain_tamper_detection(client, db_session, monkeypatch):
+def test_p1_escalations_p2_inspector_and_hash_chain_tamper_detection(client, manager_headers, db_session, monkeypatch):
     monkeypatch.setattr("app.services.triage.summarizer.httpx.post", lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("offline")))
-    client.post("/api/context/seed-defaults")
+    client.post("/api/context/seed-defaults", headers=manager_headers)
 
     # 1. Deploy key outside Bitbucket pipeline from untrusted IP -> P1 + disable_key
     p1_key = client.post(
         "/api/ingest/eventbridge",
+        headers=manager_headers,
         json={
             "rule_name": "deploy_key_outside_pipeline",
             "source_ip": "203.0.113.99",
@@ -66,6 +69,7 @@ def test_p1_escalations_p2_inspector_and_hash_chain_tamper_detection(client, db_
     # 2. Root login even from office VPN -> ALWAYS P1
     p1_root = client.post(
         "/api/ingest/eventbridge",
+        headers=manager_headers,
         json={
             "rule_name": "root_login",
             "source_ip": "10.20.1.5",
@@ -79,6 +83,7 @@ def test_p1_escalations_p2_inspector_and_hash_chain_tamper_detection(client, db_
     # 3. WAF spike targeting PCI payout-service -> P1 + pause_payouts
     p1_waf = client.post(
         "/api/ingest/eventbridge",
+        headers=manager_headers,
         json={
             "rule_name": "waf_spike",
             "source_ip": "198.51.100.222",
@@ -92,6 +97,7 @@ def test_p1_escalations_p2_inspector_and_hash_chain_tamper_detection(client, db_
     # 4. Inspector CRITICAL CVE via ASFF -> P2
     p2_cve = client.post(
         "/api/ingest/asff",
+        headers=manager_headers,
         json={
             "SchemaVersion": "2018-10-08",
             "Id": "arn:aws:inspector2:us-east-1:123456789012:finding/cve-2026-9999",
@@ -107,7 +113,7 @@ def test_p1_escalations_p2_inspector_and_hash_chain_tamper_detection(client, db_
     assert p2_cve["triage_result"]["matched_rule"] == "inspector_critical_cve"
 
     # Verify Incident Register hash chain integrity
-    verify_ok = client.get("/api/register/verify").json()
+    verify_ok = client.get("/api/register/verify", headers=manager_headers).json()
     assert verify_ok["valid"] is True
     assert verify_ok["total_entries"] == 4
 
@@ -118,6 +124,6 @@ def test_p1_escalations_p2_inspector_and_hash_chain_tamper_detection(client, db_
     first_entry.canonical_payload_json = first_entry.canonical_payload_json.replace("P1", "P3")
     db_session.commit()
 
-    verify_broken = client.get("/api/register/verify").json()
+    verify_broken = client.get("/api/register/verify", headers=manager_headers).json()
     assert verify_broken["valid"] is False
     assert verify_broken["broken_incident_uid"] == first_entry.incident_uid

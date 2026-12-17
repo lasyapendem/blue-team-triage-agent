@@ -5,7 +5,9 @@ import json
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.api.deps import require_incident_manager
 from app.database.session import get_db
+from app.models.auth import UserAccount
 from app.models.finding import TriageResult
 from app.schemas.triage import TriageRequest, TriageResultRead
 from app.services.triage import triage_finding
@@ -35,7 +37,11 @@ def to_triage_read(tr: TriageResult) -> TriageResultRead:
 
 
 @router.post("/run", response_model=TriageResultRead, status_code=201)
-def run_triage(payload: TriageRequest, db: Session = Depends(get_db)) -> TriageResultRead:
+def run_triage(
+    payload: TriageRequest,
+    _manager: UserAccount = Depends(require_incident_manager),
+    db: Session = Depends(get_db),
+) -> TriageResultRead:
     try:
         tr = triage_finding(db, finding_uid=payload.finding_uid, model_override=payload.model_name or None)
         return to_triage_read(tr)

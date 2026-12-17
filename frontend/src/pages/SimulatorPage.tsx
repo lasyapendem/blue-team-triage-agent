@@ -8,6 +8,7 @@ import { getHumanHeadline } from "../utils/whatIfScorer";
 interface SimulatorPageProps {
   scenarios: SimulatorScenario[];
   viewMode: ViewMode;
+  userRole: string;
   onRunScenario: (scenarioKey: string) => Promise<SecurityFinding>;
   onRunAllScenarios: () => Promise<SecurityFinding[]>;
   onOpenTriageQueue: () => void;
@@ -43,10 +44,12 @@ const FRIENDLY_SCENARIO_SUMMARIES: Record<string, { title: string; subtitle: str
 export function SimulatorPage({
   scenarios,
   viewMode,
+  userRole,
   onRunScenario,
   onRunAllScenarios,
   onOpenTriageQueue,
 }: SimulatorPageProps) {
+  const canManage = userRole === "Incident Manager";
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [lastResults, setLastResults] = useState<SecurityFinding[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +90,7 @@ export function SimulatorPage({
           </p>
         </div>
 
-        <button type="button" onClick={handleAll} disabled={busyKey !== null} className="btn-tactile-primary py-2.5 text-sm">
+        <button type="button" onClick={handleAll} disabled={!canManage || busyKey !== null} className="btn-tactile-primary py-2.5 text-sm">
           {busyKey === "__all__" ? (
             <Loader2 className="h-4 w-4 animate-spin text-slate-700" />
           ) : (
@@ -104,6 +107,13 @@ export function SimulatorPage({
             Ingesting AWS security signals, enriching with Context Store, scoring P1/P2/P3, generating AI briefing, and
             sealing WORM register...
           </span>
+        </div>
+      )}
+
+      {!canManage && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          Signed in as <strong>{userRole}</strong> (read-only). Only an <strong>Incident Manager</strong> can trigger
+          simulator scenarios.
         </div>
       )}
 
@@ -132,7 +142,7 @@ export function SimulatorPage({
                 </p>
               </div>
 
-              <button type="button" onClick={() => handleSingle(s.key)} disabled={busyKey !== null} className="btn-tactile mt-5 w-full">
+              <button type="button" onClick={() => handleSingle(s.key)} disabled={!canManage || busyKey !== null} className="btn-tactile mt-5 w-full">
                 {busyKey === s.key ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-700" />
                 ) : (

@@ -6,6 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.api.deps import require_ingest_auth
 from app.api.routes.findings import _to_finding_with_triage
 from app.database.session import get_db
 from app.schemas.ingestion import EventBridgeFindingInput
@@ -32,6 +33,7 @@ def _auto_triage_and_alert(db: Session, finding) -> None:
 def ingest_asff(
     payload: dict[str, Any] = Body(...),
     auto_triage: bool = Query(default=True),
+    _caller: str = Depends(require_ingest_auth),
     db: Session = Depends(get_db),
 ) -> list[FindingWithTriageRead]:
     """Ingest one or more AWS Security Hub ASFF findings and run deterministic triage."""
@@ -50,6 +52,7 @@ def ingest_asff(
 def ingest_eventbridge(
     payload: EventBridgeFindingInput,
     auto_triage: bool = Query(default=True),
+    _caller: str = Depends(require_ingest_auth),
     db: Session = Depends(get_db),
 ) -> FindingWithTriageRead:
     """Ingest a custom EventBridge security rule trigger and run deterministic triage."""

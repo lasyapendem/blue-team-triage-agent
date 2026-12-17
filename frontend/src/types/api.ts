@@ -6,6 +6,8 @@ export interface HealthResponse {
   ollama_configured_model: string;
   ollama_available: boolean;
   alert_dry_run: boolean;
+  alert_cooldown_minutes?: number;
+  rbac_enforced?: boolean;
   break_glass_live_enabled: boolean;
   aws_live_configured: boolean;
 }
@@ -99,6 +101,7 @@ export interface AlertDelivery {
   severity_score: string;
   recipient: string;
   status: string;
+  dedup_key?: string | null;
   message_preview: string;
   provider_response: string | null;
   created_at: string;
@@ -165,8 +168,15 @@ export interface AuthUser {
 }
 
 export interface AuthLoginResponse {
+  access_token: string;
+  token_type: string;
   user: AuthUser;
   message: string;
+}
+
+export interface AuthSession {
+  access_token: string;
+  user: AuthUser;
 }
 
 export interface AuthStatusResponse {

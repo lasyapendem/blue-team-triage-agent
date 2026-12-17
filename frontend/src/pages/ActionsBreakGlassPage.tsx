@@ -14,10 +14,13 @@ interface ActionsBreakGlassPageProps {
   preselectedFindingUid: string | null;
   preselectedPlaybookId: string | null;
   viewMode: ViewMode;
+  currentUserName: string;
+  currentUserEmail: string;
+  userRole: string;
   onExecuteBreakGlass: (payload: {
     finding_uid: string;
     playbook_id: string;
-    approved_by: string;
+    approved_by?: string;
     approval_reason: string;
   }) => Promise<void>;
   onSendSlackDigest: () => Promise<void>;
@@ -31,12 +34,16 @@ export function ActionsBreakGlassPage({
   preselectedFindingUid,
   preselectedPlaybookId,
   viewMode,
+  currentUserName,
+  currentUserEmail,
+  userRole,
   onExecuteBreakGlass,
   onSendSlackDigest,
 }: ActionsBreakGlassPageProps) {
+  const canManage = userRole === "Incident Manager";
+  const verifiedApproverLabel = `${currentUserName} (${currentUserEmail})`;
   const [findingUid, setFindingUid] = useState<string>("");
   const [playbookId, setPlaybookId] = useState<string>("disable_key");
-  const [approvedBy, setApprovedBy] = useState<string>("IncidentManager-Lasya");
   const [approvalReason, setApprovalReason] = useState<string>("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +73,6 @@ export function ActionsBreakGlassPage({
       await onExecuteBreakGlass({
         finding_uid: findingUid,
         playbook_id: playbookId,
-        approved_by: approvedBy,
         approval_reason: approvalReason,
       });
       setStatusMsg(`Break-glass playbook '${playbookId}' executed & sealed in PCI Incident Register.`);
@@ -122,6 +128,13 @@ export function ActionsBreakGlassPage({
           <StatusPill label="Safe Dry-Run Mode" tone="good" />
         </div>
 
+        {!canManage && (
+          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+            Signed in as <strong>{userRole}</strong> (read-only). Only an <strong>Incident Manager</strong> can approve
+            Break-Glass containment or send Slack digests.
+          </div>
+        )}
+
         <form onSubmit={handleBreakGlass} className="mt-5 space-y-5">
           {/* Playbook Cards */}
           <div>
@@ -165,13 +178,14 @@ export function ActionsBreakGlassPage({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">3. Approved By (Incident Manager)</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                3. Verified Operator (From Session JWT)
+              </label>
               <input
-                required
-                value={approvedBy}
-                onChange={(e) => setApprovedBy(e.target.value)}
-                placeholder="e.g. IncidentManager-Lasya"
-                className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900"
+                readOnly
+                aria-label="Verified Operator"
+                value={verifiedApproverLabel}
+                className="w-full cursor-not-allowed rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700"
               />
             </div>
 
@@ -201,7 +215,7 @@ export function ActionsBreakGlassPage({
             </div>
           )}
 
-          <button type="submit" disabled={busy || !findingUid} className="btn-tactile-warn">
+          <button type="submit" disabled={!canManage || busy || !findingUid} className="btn-tactile-warn">
             {busyAction === "breakglass" ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
@@ -284,7 +298,7 @@ export function ActionsBreakGlassPage({
             </div>
           </div>
 
-          <button type="button" onClick={handleDigest} disabled={busy} className="btn-tactile-primary">
+          <button type="button" onClick={handleDigest} disabled={!canManage || busy} className="btn-tactile-primary">
             {busyAction === "digest" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
             {busyAction === "digest" ? "Generating Digest..." : "Send P3 Slack Daily Digest"}
           </button>
@@ -320,11 +334,24 @@ export function ActionsBreakGlassPage({
                       <td className="px-4 py-2.5">
                         <div className="space-y-1">
                           <StatusPill
-                            label={a.status}
-                            tone={a.status === "sent" ? "good" : a.status === "dry_run" ? "info" : "bad"}
+                            label={a.status === "suppressed_cooldown" ? "cooldown · muted" : a.status}
+                            tone={
+                              a.status === "sent"
+                                ? "good"
+                                : a.status === "dry_run"
+                                  ? "info"
+                                  : a.status === "suppressed_cooldown"
+                                    ? "warn"
+                                    : "bad"
+                            }
                           />
-                          {a.status === "failed" && a.provider_response && (
-                            <p className="max-w-xs truncate font-mono text-[10px] text-rose-700" title={a.provider_response}>
+                          {(a.status === "failed" || a.status === "suppressed_cooldown") && a.provider_response && (
+                            <p
+                              className={`max-w-xs truncate font-mono text-[10px] ${
+                                a.status === "failed" ? "text-rose-700" : "text-amber-700"
+                              }`}
+                              title={a.provider_response}
+                            >
                               {a.provider_response}
                             </p>
                           )}

@@ -8,6 +8,7 @@ interface ContextStorePageProps {
   knownIps: KnownIp[];
   assetOwners: AssetOwner[];
   deployWindows: DeployWindow[];
+  userRole: string;
   onSeedDefaults: () => Promise<void>;
   onAddIp: (payload: { cidr_or_ip: string; label: string; category: string; trusted: boolean; notes?: string }) => Promise<void>;
   onDeleteIp: (id: number) => Promise<void>;
@@ -28,6 +29,7 @@ export function ContextStorePage({
   knownIps,
   assetOwners,
   deployWindows,
+  userRole,
   onSeedDefaults,
   onAddIp,
   onDeleteIp,
@@ -48,6 +50,7 @@ export function ContextStorePage({
   const [error, setError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const busy = busyAction !== null;
+  const canManage = userRole === "Incident Manager";
 
   const ipPagination = usePagination(knownIps, 5);
   const ownerPagination = usePagination(assetOwners, 5);
@@ -135,7 +138,7 @@ export function ContextStorePage({
           </p>
         </div>
 
-        <button type="button" onClick={handleSeed} disabled={busy} className="btn-tactile-primary">
+        <button type="button" onClick={handleSeed} disabled={!canManage || busy} className="btn-tactile-primary">
           {busyAction === "seed" ? (
             <Loader2 className="h-4 w-4 animate-spin text-slate-700" />
           ) : (
@@ -144,6 +147,13 @@ export function ContextStorePage({
           {busyAction === "seed" ? "Seeding Defaults..." : "Seed Default Context Data"}
         </button>
       </div>
+
+      {!canManage && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          Signed in as <strong>{userRole}</strong> (read-only). Only an <strong>Incident Manager</strong> can edit Known
+          IPs, Asset Owners, or simulate Bitbucket deploys.
+        </div>
+      )}
 
       {error && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800">{error}</div>
@@ -172,7 +182,7 @@ export function ContextStorePage({
               placeholder="Label (e.g. Office VPN)"
               className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 sm:col-span-5"
             />
-            <button type="submit" disabled={busy} className="btn-tactile-primary px-3 py-1.5 sm:col-span-2">
+            <button type="submit" disabled={!canManage || busy} className="btn-tactile-primary px-3 py-1.5 sm:col-span-2">
               {busyAction === "ip" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
               {busyAction === "ip" ? "Adding" : "Add"}
             </button>
@@ -196,8 +206,9 @@ export function ContextStorePage({
                     </div>
                     <button
                       type="button"
+                      disabled={!canManage}
                       onClick={() => onDeleteIp(ip.id)}
-                      className="rounded-md p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      className="rounded-md p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:pointer-events-none disabled:opacity-35"
                       title="Delete Known IP"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -261,7 +272,7 @@ export function ContextStorePage({
               />
               Handles PCI / Cardholder Scope
             </label>
-            <button type="submit" disabled={busy} className="btn-tactile-primary px-3 py-1.5">
+            <button type="submit" disabled={!canManage || busy} className="btn-tactile-primary px-3 py-1.5">
               {busyAction === "owner" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
               {busyAction === "owner" ? "Adding..." : "Add Owner"}
             </button>
@@ -285,8 +296,9 @@ export function ContextStorePage({
                     </div>
                     <button
                       type="button"
+                      disabled={!canManage}
                       onClick={() => onDeleteOwner(owner.id)}
-                      className="rounded-md p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      className="rounded-md p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:pointer-events-none disabled:opacity-35"
                       title="Delete Asset Owner"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -315,7 +327,7 @@ export function ContextStorePage({
               Bitbucket Pipeline Deploy Schedule ({deployWindows.length})
             </h3>
           </div>
-          <button type="button" onClick={handleOpenDeploy} disabled={busy} className="btn-tactile-warn px-3 py-1.5">
+          <button type="button" onClick={handleOpenDeploy} disabled={!canManage || busy} className="btn-tactile-warn px-3 py-1.5">
             {busyAction === "deploy" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {busyAction === "deploy" ? "Recording Deploy..." : "+ Simulate IN_PROGRESS Bitbucket Deploy (payout-service)"}
           </button>

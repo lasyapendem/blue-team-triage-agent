@@ -11,5 +11,7 @@ class HealthResponse(BaseModel):
     ollama_configured_model: str
     ollama_available: bool
     alert_dry_run: bool
+    alert_cooldown_minutes: int = 15
+    rbac_enforced: bool = True
     break_glass_live_enabled: bool
     aws_live_configured: bool

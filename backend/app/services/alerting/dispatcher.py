@@ -1,5 +1,6 @@
 """P1/P2 Twilio (SMS, Voice Phone Page, WhatsApp Sandbox) & PagerDuty and P3 Slack daily digest alerting."""
 
+from datetime import datetime, timedelta, timezone
 import html
 import logging
 import urllib.parse
@@ -127,6 +128,60 @@ def _send_pagerduty(
         return "pagerduty", "failed", str(exc)
 
 
+def _build_dedup_key(finding: SecurityFinding, triage: TriageResult) -> str:
+    service = (finding.service_name or "global").strip() or "global"
+    origin = (finding.source_ip or finding.resource_id or "none").strip() or "none"
+    return f"{triage.severity_score}:{triage.matched_rule}:{service}:{origin}"[:200]
+
+
+def _find_recent_cooldown_match(db: Session, *, dedup_key: str, cooldown_minutes: int) -> AlertDelivery | None:
+    if cooldown_minutes <= 0:
+        return None
+    latest = db.scalar(
+        select(AlertDelivery)
+        .where(
+            AlertDelivery.dedup_key == dedup_key,
+            AlertDelivery.status.in_(["sent", "dry_run"]),
+        )
+        .order_by(AlertDelivery.id.desc())
+        .limit(1)
+    )
+    if not latest or not latest.created_at:
+        return None
+    prior_ts = latest.created_at if latest.created_at.tzinfo else latest.created_at.replace(tzinfo=timezone.utc)
+    if prior_ts >= datetime.now(timezone.utc) - timedelta(minutes=cooldown_minutes):
+        return latest
+    return None
+
+
+def _save_alert_delivery(
+    db: Session,
+    *,
+    finding_id: int | None,
+    channel: str,
+    severity_score: str,
+    recipient: str,
+    status: str,
+    dedup_key: str | None,
+    message_preview: str,
+    provider_response: str,
+) -> AlertDelivery:
+    row = AlertDelivery(
+        finding_id=finding_id,
+        channel=channel,
+        severity_score=severity_score,
+        recipient=recipient,
+        status=status,
+        dedup_key=dedup_key,
+        message_preview=message_preview,
+        provider_response=provider_response,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
 def dispatch_finding_alert(
     db: Session,
     *,
@@ -134,11 +189,12 @@ def dispatch_finding_alert(
     triage: TriageResult,
     enrichment_dict: dict,
 ) -> AlertDelivery | None:
-    """Immediately page P1/P2 findings via Twilio/PagerDuty (or dry-run); P3 waits for digest."""
+    """Immediately page P1/P2 findings via Twilio/PagerDuty (with cooldown dedup); P3 waits for digest."""
     if triage.severity_score == "P3":
         return None
 
     settings = get_settings()
+    dedup_key = _build_dedup_key(finding, triage)
     owner = enrichment_dict.get("asset_owner") or {}
     owner_phone = (owner.get("oncall_phone") or "").strip()
     if settings.default_incident_manager_phone and (not owner_phone or owner_phone.startswith("+1555")):
@@ -151,6 +207,25 @@ def dispatch_finding_alert(
         f"Service={finding.service_name or 'unknown'}. {triage.plain_english_summary[:240]}"
     )
 
+    cooldown_match = _find_recent_cooldown_match(
+        db, dedup_key=dedup_key, cooldown_minutes=int(settings.alert_cooldown_minutes)
+    )
+    if cooldown_match is not None:
+        return _save_alert_delivery(
+            db,
+            finding_id=finding.id,
+            channel=cooldown_match.channel,
+            severity_score=triage.severity_score,
+            recipient=cooldown_match.recipient,
+            status="suppressed_cooldown",
+            dedup_key=dedup_key,
+            message_preview=message,
+            provider_response=(
+                f"Alert storm cooldown ({settings.alert_cooldown_minutes}m): "
+                f"deduplicated against delivery #{cooldown_match.id}."
+            ),
+        )
+
     mode = (settings.twilio_alert_channel or "auto").strip().lower()
 
     # Explicit PagerDuty mode when configured
@@ -161,19 +236,17 @@ def dispatch_finding_alert(
             severity_score=triage.severity_score,
             message=message,
         )
-        row = AlertDelivery(
+        return _save_alert_delivery(
+            db,
             finding_id=finding.id,
             channel=channel,
             severity_score=triage.severity_score,
             recipient="pagerduty-oncall",
             status=status,
+            dedup_key=dedup_key,
             message_preview=message,
             provider_response=provider_resp,
         )
-        db.add(row)
-        db.commit()
-        db.refresh(row)
-        return row
 
     # 1. Twilio (SMS / Voice Phone Page / WhatsApp Sandbox) if configured and ALERT_DRY_RUN=false
     if (
@@ -244,19 +317,17 @@ def dispatch_finding_alert(
             )
             recipient = "pagerduty-oncall"
 
-        row = AlertDelivery(
+        return _save_alert_delivery(
+            db,
             finding_id=finding.id,
             channel=channel,
             severity_score=triage.severity_score,
             recipient=recipient,
             status=status,
+            dedup_key=dedup_key,
             message_preview=message,
             provider_response=provider_resp,
         )
-        db.add(row)
-        db.commit()
-        db.refresh(row)
-        return row
 
     # 2. PagerDuty Events API v2 if routing key configured and ALERT_DRY_RUN=false
     if not settings.alert_dry_run and settings.pagerduty_routing_key:
@@ -266,34 +337,30 @@ def dispatch_finding_alert(
             severity_score=triage.severity_score,
             message=message,
         )
-        row = AlertDelivery(
+        return _save_alert_delivery(
+            db,
             finding_id=finding.id,
             channel=channel,
             severity_score=triage.severity_score,
             recipient="pagerduty-oncall",
             status=status,
+            dedup_key=dedup_key,
             message_preview=message,
             provider_response=provider_resp,
         )
-        db.add(row)
-        db.commit()
-        db.refresh(row)
-        return row
 
     # 3. Safe Dry-Run Audit Record
-    row = AlertDelivery(
+    return _save_alert_delivery(
+        db,
         finding_id=finding.id,
         channel="twilio_sms",
         severity_score=triage.severity_score,
         recipient=recipient,
         status="dry_run",
+        dedup_key=dedup_key,
         message_preview=message,
         provider_response="Simulated locally (ALERT_DRY_RUN=true or provider credentials not set).",
     )
-    db.add(row)
-    db.commit()
-    db.refresh(row)
-    return row
 
 
 def send_p3_slack_digest(db: Session) -> AlertDelivery:

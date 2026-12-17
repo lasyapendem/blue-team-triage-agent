@@ -17,15 +17,34 @@ import type {
 
 const BASE = "/api";
 
+let authToken: string | null = null;
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setAuthToken(token: string | null) {
+  authToken = token;
+}
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...((init?.headers as Record<string, string> | undefined) ?? {}),
+  };
+  if (authToken && !headers.Authorization) {
+    headers.Authorization = `Bearer ${authToken}`;
+  }
+
   const resp = await fetch(`${BASE}${path}`, {
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
     ...init,
+    headers,
   });
   if (!resp.ok) {
+    if (resp.status === 401 && !path.startsWith("/auth/login") && !path.startsWith("/auth/register")) {
+      unauthorizedHandler?.();
+    }
     let detail = `HTTP ${resp.status}`;
     try {
       const data = (await resp.json()) as { detail?: string };
@@ -96,7 +115,7 @@ export const api = {
   executeBreakGlass: (payload: {
     finding_uid: string;
     playbook_id: string;
-    approved_by: string;
+    approved_by?: string;
     approval_reason: string;
     target_override?: string;
   }) =>
@@ -118,9 +137,14 @@ export const api = {
     }),
   runAllScenarios: () => request<SecurityFinding[]>("/simulate/run-all", { method: "POST" }),
 
-  // Authentication
+  // Authentication & RBAC
   getAuthStatus: () => request<AuthStatusResponse>("/auth/status"),
-  registerAccount: (payload: { email: string; full_name: string; password: string }) =>
+  registerAccount: (payload: {
+    email: string;
+    full_name: string;
+    password: string;
+    role?: "Incident Manager" | "Viewer";
+  }) =>
     request<AuthLoginResponse>("/auth/register", {
       method: "POST",
       body: JSON.stringify(payload),
@@ -130,5 +154,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  getCurrentUser: () => request<AuthUser>("/auth/me"),
   verifyAuthUser: (email: string) => request<AuthUser>(`/auth/verify?email=${encodeURIComponent(email)}`),
+  getUsers: () => request<AuthUser[]>("/auth/users"),
+  updateUserRole: (userId: number, role: "Incident Manager" | "Viewer") =>
+    request<AuthUser>(`/auth/users/${userId}/role`, {
+      method: "PATCH",
+      body: JSON.stringify({ role }),
+    }),
 };

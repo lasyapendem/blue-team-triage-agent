@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   CheckCircle2,
@@ -36,6 +36,7 @@ export function TriageQueuePage({
   const [severityFilter, setSeverityFilter] = useState<string>("ALL");
   const [search, setSearch] = useState<string>("");
   const [openUid, setOpenUid] = useState<string | null>(null);
+  const modalBodyRef = useRef<HTMLDivElement | null>(null);
 
   const metrics = useMemo(() => {
     let p1 = 0;
@@ -84,6 +85,12 @@ export function TriageQueuePage({
 
   const selected = openIndex >= 0 ? filtered[openIndex] : null;
   useScrollLock(Boolean(selected));
+
+  useEffect(() => {
+    if (openUid && modalBodyRef.current) {
+      modalBodyRef.current.scrollTop = 0;
+    }
+  }, [openUid]);
 
   useEffect(() => {
     if (!selected) return;
@@ -325,7 +332,7 @@ export function TriageQueuePage({
               </div>
 
               {/* Scrollable Modal Body */}
-              <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain p-6">
+              <div ref={modalBodyRef} className="flex-1 space-y-5 overflow-y-auto overscroll-contain p-6">
                 <div>
                   <h2 className="text-lg font-semibold leading-snug text-slate-900">
                     {viewMode === "human" ? getHumanHeadline(selected) : selected.title}

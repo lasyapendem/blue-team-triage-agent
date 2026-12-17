@@ -1,6 +1,7 @@
-"""Pydantic schemas for console user registration and hashed credential login."""
+"""Pydantic schemas for console user registration, JWT login, and RBAC."""
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -9,6 +10,7 @@ class AuthRegisterRequest(BaseModel):
     email: str = Field(..., min_length=5, max_length=200)
     full_name: str = Field(default="Incident Manager", max_length=160)
     password: str = Field(..., min_length=6, max_length=128)
+    role: Literal["Incident Manager", "Viewer"] = "Incident Manager"
 
 
 class AuthLoginRequest(BaseModel):
@@ -27,6 +29,8 @@ class AuthUserRead(BaseModel):
 
 
 class AuthLoginResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
     user: AuthUserRead
     message: str
 
@@ -34,3 +38,7 @@ class AuthLoginResponse(BaseModel):
 class AuthStatusResponse(BaseModel):
     has_users: bool
     total_users: int
+
+
+class AuthRoleUpdateRequest(BaseModel):
+    role: Literal["Incident Manager", "Viewer"]

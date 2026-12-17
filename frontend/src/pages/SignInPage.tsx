@@ -16,10 +16,10 @@ import {
   User,
 } from "lucide-react";
 import { api } from "../services/api";
-import type { AuthUser } from "../types/api";
+import type { AuthSession } from "../types/api";
 
 interface SignInPageProps {
-  onSignIn: (user: AuthUser) => void;
+  onSignIn: (session: AuthSession) => void;
 }
 
 export function SignInPage({ onSignIn }: SignInPageProps) {
@@ -27,6 +27,7 @@ export function SignInPage({ onSignIn }: SignInPageProps) {
   const [hasUsers, setHasUsers] = useState<boolean | null>(null);
 
   const [fullName, setFullName] = useState("");
+  const [role, setRole] = useState<"Incident Manager" | "Viewer">("Incident Manager");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -91,9 +92,10 @@ export function SignInPage({ onSignIn }: SignInPageProps) {
               email: trimmedEmail,
               full_name: fullName.trim() || trimmedEmail.split("@")[0],
               password,
+              role: hasUsers === false ? "Incident Manager" : role,
             })
           : await api.loginAccount({ email: trimmedEmail, password });
-      onSignIn(resp.user);
+      onSignIn({ access_token: resp.access_token, user: resp.user });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed.");
     } finally {
@@ -319,22 +321,49 @@ export function SignInPage({ onSignIn }: SignInPageProps) {
               </div>
 
               {mode === "register" && (
-                <div className="animate-dropdown-in">
-                  <label htmlFor="signin-confirm" className="mb-1.5 block text-xs font-semibold text-slate-800">
-                    Confirm Password
-                  </label>
-                  <div className="relative">
-                    <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <input
-                      id="signin-confirm"
-                      type={showPassword ? "text" : "password"}
-                      autoComplete="new-password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Re-enter password"
-                      className="w-full rounded-lg border border-slate-300 bg-slate-50/70 py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder-slate-400 transition focus:border-slate-500 focus:bg-white focus:outline-none"
-                    />
+                <div className="animate-dropdown-in space-y-3">
+                  <div>
+                    <label htmlFor="signin-confirm" className="mb-1.5 block text-xs font-semibold text-slate-800">
+                      Confirm Password
+                    </label>
+                    <div className="relative">
+                      <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        id="signin-confirm"
+                        type={showPassword ? "text" : "password"}
+                        autoComplete="new-password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Re-enter password"
+                        className="w-full rounded-lg border border-slate-300 bg-slate-50/70 py-2.5 pl-9 pr-3.5 text-sm text-slate-900 placeholder-slate-400 transition focus:border-slate-500 focus:bg-white focus:outline-none"
+                      />
+                    </div>
                   </div>
+
+                  {hasUsers && (
+                    <div>
+                      <span className="mb-1.5 block text-xs font-semibold text-slate-800">Operator Role</span>
+                      <div className="grid grid-cols-2 gap-2">
+                        {(["Incident Manager", "Viewer"] as const).map((option) => (
+                          <button
+                            key={option}
+                            type="button"
+                            onClick={() => setRole(option)}
+                            className={`rounded-lg border px-3 py-2 text-left text-xs transition ${
+                              role === option
+                                ? "border-slate-500 bg-slate-200/75 font-semibold text-slate-950"
+                                : "border-slate-300 bg-slate-50/70 text-slate-700 hover:bg-slate-100"
+                            }`}
+                          >
+                            <div>{option}</div>
+                            <div className="mt-0.5 text-[10px] font-normal text-slate-500">
+                              {option === "Incident Manager" ? "Full triage & Break-Glass" : "Read-only observer"}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 

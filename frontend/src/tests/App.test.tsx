@@ -11,6 +11,8 @@ const MOCK_RESPONSES: Record<string, unknown> = {
     ollama_configured_model: "qwen2.5:7b",
     ollama_available: true,
     alert_dry_run: true,
+    alert_cooldown_minutes: 15,
+    rbac_enforced: true,
     break_glass_live_enabled: false,
     aws_live_configured: false,
   },
@@ -133,6 +135,8 @@ describe("Blue Team Security Triage Minimal UI", () => {
               ok: true,
               status: 200,
               json: async () => ({
+                access_token: "test.jwt.token",
+                token_type: "bearer",
                 user: {
                   id: 1,
                   email: "lasya@blueteam.local",
@@ -150,7 +154,7 @@ describe("Blue Team Security Triage Minimal UI", () => {
             json: async () => ({ detail: "Invalid email or password." }),
           } as Response;
         }
-        if (url.startsWith("/api/auth/verify")) {
+        if (url === "/api/auth/me" || url.startsWith("/api/auth/verify")) {
           return {
             ok: true,
             status: 200,
@@ -162,6 +166,11 @@ describe("Blue Team Security Triage Minimal UI", () => {
               created_at: "2026-12-10T10:00:00Z",
             }),
           } as Response;
+        }
+        // Protected routes must carry the Bearer JWT token once signed in
+        if (url !== "/api/auth/status" && url !== "/api/health") {
+          const headers = (init?.headers ?? {}) as Record<string, string>;
+          expect(headers.Authorization).toBe("Bearer test.jwt.token");
         }
         const data = MOCK_RESPONSES[url] ?? [];
         return {
@@ -214,6 +223,8 @@ describe("Blue Team Security Triage Minimal UI", () => {
     });
     expect(screen.getByText("qwen2.5:7b")).toBeInTheDocument();
     expect(screen.getByText("SQLite WAL Connected")).toBeInTheDocument();
+    expect(screen.getByText("JWT HS256 · Incident Manager")).toBeInTheDocument();
+    expect(screen.getByText("15 min dedup")).toBeInTheDocument();
     // Settings modal locks background scroll and unlocks cleanly on close
     expect(document.body.style.overflow).toBe("hidden");
     fireEvent.click(screen.getByRole("button", { name: /Close settings/i }));
@@ -245,10 +256,12 @@ describe("Blue Team Security Triage Minimal UI", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     // Open Incident Register & test Tamper Preview + real verify
+    (globalThis.scrollTo as ReturnType<typeof vi.fn>).mockClear();
     fireEvent.click(screen.getAllByRole("button", { name: /Incident Register/i })[0]);
     await waitFor(() => {
       expect(screen.getByText("inc-20261210-001")).toBeInTheDocument();
     });
+    expect(globalThis.scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: "auto" });
 
     fireEvent.click(screen.getByRole("button", { name: /Test Tamper Detection \(Preview\)/i }));
     expect(screen.getByText(/Simulated 1-Character Tamper Test/i)).toBeInTheDocument();

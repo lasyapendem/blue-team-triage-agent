@@ -34,6 +34,7 @@ interface DashboardLayoutProps {
   loading: boolean;
   onRefresh: () => void;
   userEmail?: string;
+  userRole?: string;
   onSignOut?: () => void;
   children: React.ReactNode;
 }
@@ -61,6 +62,7 @@ export function DashboardLayout({
   loading,
   onRefresh,
   userEmail,
+  userRole,
   onSignOut,
   children,
 }: DashboardLayoutProps) {
@@ -192,9 +194,14 @@ export function DashboardLayout({
 
           {userEmail && onSignOut && (
             <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
-              <span className="truncate text-xs font-medium text-slate-700" title={userEmail}>
-                {userEmail}
-              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-medium text-slate-700" title={userEmail}>
+                  {userEmail}
+                </p>
+                {userRole && (
+                  <p className="truncate text-[10px] font-semibold text-emerald-700">{userRole}</p>
+                )}
+              </div>
               <button
                 type="button"
                 aria-label="Sign out"
@@ -377,6 +384,17 @@ export function DashboardLayout({
                       label={health?.aws_live_configured ? "AWS Connected" : "Local Simulator & Webhooks"}
                       tone={health?.aws_live_configured ? "good" : "neutral"}
                     />
+                  </div>
+                  <div className="flex items-center justify-between px-4 py-3">
+                    <span className="font-medium text-slate-600">Session Security & RBAC</span>
+                    <StatusPill
+                      label={health?.rbac_enforced !== false ? `JWT HS256 · ${userRole ?? "Operator"}` : "Unenforced"}
+                      tone="good"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between px-4 py-3">
+                    <span className="font-medium text-slate-600">Alert Storm Cooldown</span>
+                    <StatusPill label={`${health?.alert_cooldown_minutes ?? 15} min dedup`} tone="info" />
                   </div>
                 </div>
 

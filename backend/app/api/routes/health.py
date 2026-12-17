@@ -41,6 +41,8 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
         ollama_configured_model=settings.ollama_model,
         ollama_available=check_ollama_reachable(settings.ollama_base_url),
         alert_dry_run=settings.alert_dry_run,
+        alert_cooldown_minutes=settings.alert_cooldown_minutes,
+        rbac_enforced=True,
         break_glass_live_enabled=settings.break_glass_live_enabled,
         aws_live_configured=bool(settings.s3_worm_bucket_name),
     )

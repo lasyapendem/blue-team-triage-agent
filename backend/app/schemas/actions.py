@@ -15,6 +15,7 @@ class AlertDeliveryRead(BaseModel):
     severity_score: str
     recipient: str
     status: str
+    dedup_key: str | None = None
     message_preview: str
     provider_response: str | None = None
     created_at: datetime
@@ -31,7 +32,7 @@ class BreakGlassPlaybookRead(BaseModel):
 class BreakGlassExecuteRequest(BaseModel):
     finding_uid: str
     playbook_id: str
-    approved_by: str
+    approved_by: str | None = None
     approval_reason: str
     target_override: str | None = None
 
